@@ -124,6 +124,12 @@ async function run() {
 
     // Real R-generated saved figure for the dashboard's local raster viewer.
     execFileSync("Rscript",["-e",'d <- read.csv("data/example.csv"); png("outputs/example-fit.png",width=1000,height=620,res=120); plot(d$x,d$y,pch=19,col="#176BA0",main="Synthetic regression",xlab="x",ylab="y"); abline(lm(y~x,d),col="#D55E00",lwd=2); dev.off()'],{cwd:root,timeout:30000});
+    await fs.writeFile(path.join(root,"literature","references.bib"),"@article{synthetic-example,title={Synthetic example},author={Example, Alice},year={2026}}\n");
+    await fs.writeFile(path.join(root,"renv.lock"),"{}\n");
+    // Run a real Python process through the new independent runner.
+    const tracked=await require("../src/runner").startRun(root,{script:"scripts/analysis.py",inputs:["data/example.csv"],experiment:"notes/experiments/baseline-regression.md"});
+    const finished=await tracked.done;assert.equal(finished.status,"succeeded");
+    await record("tracked-python","Recorded actual Python computation, input hashes, stdout and successful exit");
     const dashboard = await vscode.commands.executeCommand("potr.openDashboard");
     assert.ok(dashboard, "Dashboard panel returned");
     assert.equal(dashboard.viewType,"potr.dashboard");
@@ -154,6 +160,23 @@ async function run() {
     await inspect(dashboard,"main",r=>r.text.includes("R + Python smoke")&&r.text.includes("Claude Code"),"Real terminals and agent actions");
     await capture("09-terminal-and-agents");
     await record("terminal-dashboard","Terminal dashboard lists real integrated scientific shell and provider actions");
+    await click(dashboard,'#tabs [data-tab="lab"]');
+    await inspect(dashboard,"main",r=>r.text.includes("Research laboratory")&&r.text.includes("baseline-regression")&&r.text.includes("succeeded"),"Experiment and run ledger rendered");
+    await click(dashboard,".run-row button","Inspect");
+    await inspect(dashboard,".hash-row",r=>r.count===3,"Run's three selected input hashes");
+    await capture("10-research-lab");
+    await record("research-lab","Real experiment, tracked run and input hashes rendered in lab");
+    await click(dashboard,'#tabs [data-tab="library"]');
+    await inspect(dashboard,"main",r=>r.text.includes("Project bibliography")&&r.text.includes("Zotero desktop"),"Library workspace");
+    assert.ok((await gui(dashboard,"select",'select[aria-label="Bibliography"]',"literature/references.bib")).ok,"Select original bibliography");
+    await click(dashboard,"button","Read bibliography");
+    await inspect(dashboard,".bibliography-list",r=>r.text.includes("Synthetic example")&&r.text.includes("synthetic-example"),"Actual BibTeX metadata rendered");
+    await capture("11-library");
+    await record("library-dashboard","Actual local BibTeX metadata rendered; Zotero controls visible, no real Zotero request made");
+    await click(dashboard,'#tabs [data-tab="environment"]');
+    await inspect(dashboard,"main",r=>r.text.includes("renv.lock")&&r.text.includes("report.qmd"),"Environment and publishing workspace");
+    await capture("12-environment");
+    await record("environment-dashboard","Actual dependency file and generated Quarto manuscript indexed");
     dashboard.dispose();
     // Exercise native R execution from Potr, not merely a shell command.
     const nativePath=path.join(root,"scripts","native-smoke.R");

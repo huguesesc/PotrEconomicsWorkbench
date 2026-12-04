@@ -24,12 +24,19 @@
 - Native run selection, console session status, plot/result references and data import.
 - Dependency environment inspection, renv and uv workflows; never auto-install.
 
-## M2 — Knowledge and literature
+## M2/M3a — Research lab and literature (v0.3)
+- [x] Tracked R/Python/Quarto/LaTeX processes with input hashes, local logs, Git state and terminal outcome records.
+- [x] Experiment note inventory, estimate table comparison and structured human-review handoffs.
+- [x] Read-only loopback Zotero metadata browsing, BibTeX import/preview and citation-key copying.
+- [x] Explicit runtime version and dependency-file inspection; manuscript rendering commands.
+- [ ] Validate new desktop interactions and real Zotero desktop connection.
+
+## M2b — Knowledge and literature
 - Extend built-in wikilink graph to full vault semantics, aliases, Markdown links, tags and larger indexes; optional Foam interoperability.
-- Zotero integration using supported APIs, BibTeX, PDF links and citation provenance.
+- Extend Zotero integration to collections, attachments, PDF annotation and canonical citation exports.
 - Research home, local search and knowledge-aware handoffs.
 
-## M3 — Research experiments
+## M3b — Deeper research experiments
 - Versioned experiment records, reproducible run manifests, code/data hashes, model outputs and comparison.
 - Econometric diagnostic and robustness templates; no invented numerical results.
 - Quarto/LaTeX publishing and replication checks.

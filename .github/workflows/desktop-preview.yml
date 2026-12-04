@@ -1,7 +1,7 @@
 name: Real Positron desktop preview
 on:
   push:
-    branches: ['feat/foundation-v0']
+    branches: ['feat/foundation-v0', 'feat/research-lab-v0.3']
     paths:
       - 'src/**'
       - 'test/gui-smoke.js'

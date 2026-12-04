@@ -145,5 +145,5 @@ function activate(context) {
   };
   context.subscriptions.push(vscode.window.registerTreeDataProvider("potr.actions",provider));
 }
-function deactivate() {}
+function deactivate() { require("./runner").cancelAll(); }
 module.exports = {activate,deactivate};
