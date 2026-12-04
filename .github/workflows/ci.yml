@@ -39,7 +39,9 @@ jobs:
           with ZipFile('potr-economics-workbench.vsix') as archive:
               names = set(archive.namelist())
               required = {'extension/package.json', 'extension/src/extension.js', 'extension/src/project.js',
-                          'extension/src/agents.js', 'extension/media/potr.svg', 'extension/readme.md'}
+                          'extension/src/agents.js', 'extension/src/workspace.js', 'extension/src/host.js',
+                          'extension/src/dashboard.js', 'extension/media/dashboard.css', 'extension/media/dashboard.js',
+                          'extension/media/potr.svg', 'extension/readme.md'}
               assert required <= names, required - names
               allowed = required | {'[Content_Types].xml', 'extension.vsixmanifest', 'extension/.gitignore', 'extension/.vscodeignore'}
               unexpected = {name for name in names if not name.endswith('/')} - allowed

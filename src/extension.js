@@ -2,8 +2,18 @@
 const vscode = require("vscode");
 const {slugError, initializeProject, createExperiment} = require("./project");
 const {agents, agentById} = require("./agents");
+const {createNote}=require("./workspace");
+const host=require("./host");
+const dashboard=require("./dashboard");
 
 const actions = [
+  ["potr.openDashboard","Open Research Workbench","dashboard"],
+  ["potr.newNote","New Research Note","note"],
+  ["potr.newTerminal","New Project Terminal","terminal"],
+  ["potr.runSelection","Run R/Python Selection in Console","play"],
+  ["potr.openConsole","Focus Scientific Console","terminal"],
+  ["potr.openPlots","Focus Live Plots","graph"],
+  ["potr.openVariables","Focus Variables","symbol-variable"],
   [
     "potr.newProject",
     "New Research Project",
@@ -35,9 +45,13 @@ function guardLocal() {
   if (vscode.env.remoteName) throw new Error("This prototype supports local desktop workspaces only.");
   if (!vscode.workspace.isTrusted) throw new Error("Trust the workspace before using Potr actions.");
 }
-async function pickFolder() {
+async function pickFolder(requested) {
   guardLocal();
   const folders = vscode.workspace.workspaceFolders || [];
+  if(requested?.scheme==="file"){
+    const selected=folders.find(f=>f.uri.fsPath===requested.fsPath);
+    if(selected)return selected.uri;
+  }
   const folder = folders.length === 1 ? folders[0] :
     folders.length > 1 ? await vscode.window.showWorkspaceFolderPick() : undefined;
   if (!folders.length) throw new Error("Open a local research project folder first.");
@@ -68,19 +82,19 @@ async function newProject() {
   if (choice === "Open in new window")
     await vscode.commands.executeCommand("vscode.openFolder",vscode.Uri.file(root),true);
 }
-async function openHome() {
-  const root = await pickFolder();
+async function openHome(requested) {
+  const root = await pickFolder(requested);
   if (root) await openNote(vscode.Uri.joinPath(root,"notes","Start here.md"));
 }
-async function newExperiment() {
-  const root = await pickFolder();
+async function newExperiment(requested) {
+  const root = await pickFolder(requested);
   if (!root) return;
   const slug = await askSlug("Unique experiment ID");
   if (!slug) return;
   await openNote(vscode.Uri.file(await createExperiment(root.fsPath,slug)));
 }
-async function launchAgent() {
-  const root = await pickFolder();
+async function launchAgent(requested) {
+  const root = await pickFolder(requested);
   if (!root) return;
   const choice = await vscode.window.showQuickPick(agents.map(a=>({label:a.label,description:a.command,id:a.id})),
     {placeHolder:"Choose an installed AI CLI. Its own authentication and permissions apply."});
@@ -97,12 +111,24 @@ async function openVault() {
   const uri = await chooseDirectory("Open vault in new window");
   if (uri) await vscode.commands.executeCommand("vscode.openFolder",uri,true);
 }
+async function newNote(requested){
+  const root=await pickFolder(requested);if(!root)return;
+  const slug=await askSlug("Name of new Markdown note");if(!slug)return;
+  await openNote(vscode.Uri.file(await createNote(root.fsPath,slug)));
+}
 function activate(context) {
   const handlers = {"potr.newProject":newProject,"potr.openHome":openHome,
-    "potr.newExperiment":newExperiment,"potr.launchAgent":launchAgent,"potr.openVault":openVault};
+    "potr.newExperiment":newExperiment,"potr.launchAgent":launchAgent,"potr.openVault":openVault,
+    "potr.openDashboard":async requested=>{const root=await pickFolder(requested);if(root)return dashboard.openDashboard(context,root);},
+    "potr.newNote":newNote,
+    "potr.newTerminal":async requested=>{const root=await pickFolder(requested);if(root)host.terminal(root.fsPath);},
+    "potr.runSelection":async()=>{const editor=vscode.window.activeTextEditor;const root=await pickFolder(editor&&vscode.workspace.getWorkspaceFolder(editor.document.uri)?.uri);if(root)await host.runNative(root.fsPath);},
+    "potr.openConsole":()=>{guardLocal();return host.focus("console");},
+    "potr.openPlots":()=>{guardLocal();return host.focus("plots");},
+    "potr.openVariables":()=>{guardLocal();return host.focus("variables");}};
   for (const [id, handler] of Object.entries(handlers)) {
-    context.subscriptions.push(vscode.commands.registerCommand(id,async()=>{
-      try { await handler(); }
+    context.subscriptions.push(vscode.commands.registerCommand(id,async(...args)=>{
+      try { return await handler(...args); }
       catch (error) { vscode.window.showErrorMessage("Potr: " + error.message); }
     }));
   }

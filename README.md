@@ -1,31 +1,33 @@
 # Potr Economics Workbench
 
-A local-first AI-native workbench for economists and empirical researchers. **Status: v0.1 development prototype, not a released IDE.**
+**Version 0.2.0 — integrated research workspace (development preview).**
 
-## What is implemented
+Potr is an independent Positron-compatible extension for local-first economics and empirical research. Open a workspace, then select **Potr Economics → Open Research Workbench** or use `Ctrl+Alt+P` (`Cmd+Alt+P` on macOS).
 
-An independent Code OSS extension intended for Positron. Potr adds a sidebar with five commands: create a fresh research project, open its research home, create a structured experiment note, launch an installed AI CLI and open an existing vault. New projects include R/Python smoke examples, linked Markdown notes, agent instructions, a bibliography and safe-by-default Git ignores. The host supplies the scientific editor, consoles, data explorer and plot viewer. Foam is an optional recommended extension for wikilinks, backlinks and graph visualization; Obsidian can use the same plain Markdown directory.
+## Dashboard
 
-No third-party runtime dependency, cloud service, API key collection, autonomous research, bundled AI agent or Stata component. Launching an agent is a user action; the agent has its own authentication, network usage, permissions and costs. Do not use sensitive data with agents unless authorized. The prototype is not a security sandbox.
+- Overview: indexed file counts, recent research files, connected notes, navigation to the native explorer, search, Git, scientific console, variables, plots and terminal.
+- Knowledge graph: built directly from existing Markdown wikilinks, aliases, heading links and embeds; clickable nodes, note search, local neighbourhoods, zoom/pan, backlinks, outgoing and unresolved links. No Foam dependency for the built-in graph.
+- Files & data: searchable inventory, file types, file sizes, native editor/data open, bounded quoted CSV/TSV preview. R and Python scripts can be run in the current Positron scientific session or explicitly in a separate project-root task.
+- Figures: view saved PNG/JPEG/GIF/WebP images from the local project, open other files with the host and jump to live plots. No arbitrary SVG/HTML embedded.
+- Terminals & AI: launch installed Codex, Claude Code, OpenCode or Grok CLI, open shells, see and focus real IDE terminals.
+- Notes and experiments: exclusive creation, plain Markdown, Obsidian-compatible links, no overwrite or migration of existing vaults. Native Markdown editing remains in the IDE.
 
-## Developer setup
+## Try it
 
-1. Install [Positron Desktop](https://positron.posit.co/), R and Python using their official instructions. Install the AI CLIs you want separately.
-2. Clone this repo and open the repo folder in Positron or compatible VS Code desktop.
-3. Run `npm run check` with Node.js 22+ (no npm install required for these tests).
-4. Use **Run and Debug → Launch Potr Extension** (F5) if supported by your host; otherwise use the manual VSIX method below. In the Extension Development Host, select the Potr activity bar icon and create a research project in a new directory.
-5. In the new research folder, install the optional Foam extension from the host's available gallery (verify compatibility). Start an R or Python session and run the synthetic example from the project root; both should estimate slope 2.
-6. Launch an installed agent using Potr. Each invocation opens a separate terminal in the selected workspace. No agent is launched by activation.
+1. Install Positron Desktop, R, Python and any desired AI CLIs separately.
+2. Install the private VSIX from a successful GitHub Actions run (extract the ZIP, use Extensions: Install from VSIX), or clone this repo and use the extension development host.
+3. Open an existing trusted local project or create a synthetic research project from the Potr sidebar.
+4. Open Research Workbench. Use its tabs and native pane buttons. Run a synthetic script from the Files & data tab; for project-root execution choose Task. Save a plot as PNG and refresh Figures.
+5. For full R/Python interactive work, open a script and use Potr: Run R/Python Selection in Console or the host's normal execution shortcut. Native commands use the active session and do not silently change its working directory. Separate tasks require Rscript/python on PATH. The host manages the underlying console, debugger, variables and Data Explorer.
 
-Private preview VSIX: the GitHub Actions workflow builds an installable artifact after the test matrix passes. Download the ZIP from the successful run's Artifacts section, extract `potr-economics-workbench.vsix`, and in Positron choose **Extensions: Install from VSIX**. Alternatively, build from the repo root with `npx --yes @vscode/vsce@4.1.0 package --no-dependencies --skip-license --out potr-economics-workbench.vsix`. This is a private preview, not a marketplace publication. Live host compatibility still requires manual testing.
+## Development
 
-## Scope and limits
+Run `npm run check` with Node.js 22+ (no npm install needed for unit tests). Press F5 in a compatible desktop host, or package privately with `npx --yes @vscode/vsce@4.1.0 package --no-dependencies --skip-license --out potr-economics-workbench.vsix`. GitHub Actions tests Windows, macOS and Linux, builds the VSIX, and has a separate pinned Positron graphical smoke workflow.
 
-- Local desktop only. No remote or untrusted workspace execution.
-- A new project must not already exist. Existing vaults are opened, not migrated or rewritten. Experiment notes are exclusive-create and refuse symlinked notes directories.
-- Agent terminals do not share model context automatically; the notes and project instructions provide a portable handoff.
-- Native R/Python integration beyond the host's built-ins, Zotero, run provenance, an experiment ledger, ACP integrations and collaborative workflows are future milestones.
-- Foam may need a host-compatible release. No claim of full Obsidian plugin compatibility.
-- Git ignore is not a data-loss or confidentiality guarantee.
+## Important boundaries
 
-See [technical research](docs/research/2026-12-04.md), [architecture decision](docs/adr/0001-extension-first.md), [roadmap](docs/ROADMAP.md) and [manual validation](docs/VALIDATION.md).
+Local trusted desktop only, no automatic agent launches or code execution, no provider credentials, no cloud services. The dashboard reads note content to parse links and local file metadata, not arbitrary dataset contents; preview reads require clicks. Inventory limits: 5,000 files, 20,000 visited entries, depth 16, 600 notes, 512 KiB per note / 24 MiB aggregate. Graph rendering shows at most 160 matching nodes; search/focus to narrow. CSV/TSV quick preview is 256 KiB / 41 rows / 60 columns; figures 8 MiB. Hidden paths and symlinks are excluded. Native Explorer remains available for full navigation. These are bounded UI previews, not analysis or corpus limits. This is not a filesystem sandbox or a guarantee of confidentiality. External terminals and R/Python can execute code with the user's permissions. PDF and other dataset formats use host open behavior; installed viewers may be needed. No Stata.
+
+Positron command IDs are checked against the pinned host source and feature-detected. Native runtime API/session metadata, rich direct dataset integration, full Obsidian syntax, Zotero and structured ACP sessions remain future work. See [roadmap](docs/ROADMAP.md), [dashboard design](docs/DASHBOARD.md), [desktop preview](docs/DESKTOP_PREVIEW.md) and [validation](docs/VALIDATION.md).
+

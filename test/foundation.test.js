@@ -75,6 +75,8 @@ test("command contributions match implementation",()=>{
   const manifest=require("../package.json");
   assert.equal(manifest.capabilities.untrustedWorkspaces.supported,false);
   assert.equal(manifest.capabilities.virtualWorkspaces.supported,false);
-  assert.equal(manifest.contributes.commands.length,5);
+  assert.equal(new Set(manifest.contributes.commands.map(c=>c.command)).size,manifest.contributes.commands.length);
+  assert.ok(manifest.contributes.commands.some(c=>c.command==='potr.openDashboard'));
+  assert.ok(manifest.contributes.commands.some(c=>c.command==='potr.runSelection'));
   assert.ok(manifest.contributes.views.potr[0].id==="potr.actions");
 });

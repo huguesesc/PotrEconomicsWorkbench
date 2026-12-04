@@ -89,7 +89,14 @@ async function run() {
     execFileSync("xdotool",["key","Escape"]);
     await Promise.race([launch,sleep(10000).then(()=>{throw Error("Agent picker did not close")})]);
     await record("agent-picker","Provider selection opened and cancelled without launching an agent");
-    await fs.writeFile(path.join(output,"COMPLETE.txt"),"Four desktop smoke checks passed. No provider credentials or personal data used.\n");
+
+    const dashboard = await vscode.commands.executeCommand("potr.openDashboard");
+    assert.ok(dashboard, "Dashboard panel returned");
+    assert.equal(dashboard.viewType,"potr.dashboard");
+    await sleep(3500);
+    await capture("05-research-dashboard");
+    await record("dashboard-panel","Actual Potr webview created and displayed; visual state must be checked in PNG");
+    await fs.writeFile(path.join(output,"COMPLETE.txt"),"Desktop smoke checks passed. No provider credentials or personal data used.\n");
   } catch(error) {
     try { await capture("99-failure"); } catch (_) {}
     await fs.writeFile(path.join(output,"failure.txt"),String(error.stack||error)+"\n");

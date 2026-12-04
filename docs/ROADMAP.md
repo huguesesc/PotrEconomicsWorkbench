@@ -7,17 +7,25 @@
 - [x] Synthetic R/Python examples and unit tests.
 - [x] Verify automated tests against initial committed tree (9/9 cases on Ubuntu, Windows and macOS; [run 47328494207](https://github.com/huguesesc/PotrEconomicsWorkbench/actions/runs/47328494207)).
 - [x] Add a private VSIX build and archive-content check to CI.
-- [ ] Verify VSIX build results.
+- [x] Initial VSIX build passed.
 - [ ] Test live Positron on Windows and macOS; verify VSIX packaging.
 - [ ] Test actual R and Python examples, Foams links/backlinks/graph and installed agent launches.
 
-## M1 — Scientific integration
+## M1a — Integrated dashboard (v0.2)
+- [x] Native host navigation and project terminal sessions.
+- [x] Searchable file inventory, CSV/TSV preview and script tasks.
+- [x] Clickable wikilink graph with backlinks and local focus.
+- [x] Saved raster figure viewer and live plot navigation.
+- [x] Local Markdown note creation and native execution commands.
+- [ ] Verify new CI, graphical dashboard and live native command behavior.
+
+## M1b — Deeper scientific integration
 - Runtime adapter with feature detection; no execution without explicit action.
 - Native run selection, console session status, plot/result references and data import.
 - Dependency environment inspection, renv and uv workflows; never auto-install.
 
 ## M2 — Knowledge and literature
-- Native Markdown linking where needed; optional Foam graph; portable vault conventions.
+- Extend built-in wikilink graph to full vault semantics, aliases, Markdown links, tags and larger indexes; optional Foam interoperability.
 - Zotero integration using supported APIs, BibTeX, PDF links and citation provenance.
 - Research home, local search and knowledge-aware handoffs.
 
