@@ -1,8 +1,8 @@
 {
   "name": "potr-economics-workbench",
   "displayName": "Potr Economics Workbench",
-  "description": "Integrated local-first economics research workspace for Positron: notes, graph, data, figures and AI terminals.",
-  "version": "0.2.0",
+  "description": "Local-first economics workbench with research graph, reproducible runs, literature, data and scientific IDE integration.",
+  "version": "0.3.0",
   "publisher": "potr-local",
   "private": true,
   "engines": {
@@ -140,7 +140,7 @@
   },
   "scripts": {
     "test": "node --test test/*.test.js",
-    "check": "node --check src/extension.js && node --check src/project.js && node --check src/agents.js && node --check src/workspace.js && node --check src/host.js && node --check src/dashboard.js && node --check media/dashboard.js && npm test"
+    "check": "node --check src/extension.js && node --check src/project.js && node --check src/agents.js && node --check src/workspace.js && node --check src/host.js && node --check src/dashboard.js && node --check media/dashboard.js && node --check src/research.js && node --check src/runner.js && node --check src/library.js && node --check src/lab-host.js && npm test"
   },
   "repository": {
     "type": "git",

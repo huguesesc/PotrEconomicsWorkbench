@@ -102,7 +102,7 @@ async function startRun(root,request,options={}){
       if(n&& !loggingError){try{let pos=0;while(pos<n){const written=fs.writeSync(s.fd,buffer,pos,n-pos);if(!written)throw Error("Short log write");pos+=written;}s.written+=pos;}catch(e){loggingError=e.message;}}
       if(n<buffer.length)s.truncated=true;
     }
-    child=spawn(program.command,args,{cwd:canonical,shell:false,windowsHide:true,stdio:["ignore","pipe","pipe"]});
+    child=spawn(program.command,args,{cwd:canonical,shell:false,windowsHide:true,env:{...process.env,POTR_RUN_ID:id},stdio:["ignore","pipe","pipe"]});
     const control={id,root:canonical,child,cancel(){if(finished)return false;const sent=child.kill();if(sent)cancelRequested=true;return sent;}};
     active.set(key,control);
     const done=new Promise(resolve=>{
@@ -116,7 +116,7 @@ async function startRun(root,request,options={}){
         let persisted=true;
         try{await writeRecord(dir,"finish.json",finish);}catch(e){persisted=false;finish.persistenceError=e.message;}
         active.delete(key);reserved.delete(canonical);
-        try{options.onFinish?.({id,status,persisted});}catch{}
+        try{Promise.resolve(options.onFinish?.({id,status,persisted})).catch(()=>{});}catch{}
         resolve({...finish,persisted});
       });
     });

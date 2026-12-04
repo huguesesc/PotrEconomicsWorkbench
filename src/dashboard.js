@@ -1,6 +1,7 @@
 "use strict";
 const vscode=require("vscode"),crypto=require("node:crypto");
 const {scanWorkspace,resolveFile,previewTable,previewFigure}=require("./workspace"),host=require("./host");
+const {createLab}=require("./lab-host");
 let current;
 function html(webview,extensionUri,testing=false){
   const nonce=crypto.randomBytes(24).toString("hex");
@@ -13,7 +14,7 @@ function html(webview,extensionUri,testing=false){
     "<meta name='viewport' content='width=device-width,initial-scale=1'>",
     '<meta http-equiv="Content-Security-Policy" content="'+csp+'">',
     '<link rel="stylesheet" href="'+css+'"><title>Potr Workbench</title></head>',
-    '<body><header class="topbar"><div class="brand"><div class="brand-mark">P</div><div><h1>Potr Economics</h1><p id="project">Opening workspace…</p></div></div><div class="top-actions"><button id="refresh" type="button">Refresh</button><button id="new-note" type="button">+ Note</button><button id="new-experiment" type="button" class="primary">+ Experiment</button></div></header>',
+    '<body><header class="topbar"><div class="brand"><div class="brand-mark">P</div><div><h1>Potr Economics</h1><p id="project">Opening workspace…</p></div></div><div class="top-actions"><button id="focus-view" type="button">Focus view</button><button id="refresh" type="button">Refresh</button><button id="new-note" type="button">+ Note</button><button id="new-experiment" type="button" class="primary">+ Experiment</button></div></header>',
     '<nav id="tabs" aria-label="Research workspace"></nav><main id="main"><div class="empty">Reading the local project inventory…</div></main>',
     '<footer><span id="status" role="status">Local workspace · no model calls</span><span id="host">Connecting to IDE</span></footer>',
     '<script nonce="'+nonce+'" src="'+js+'"></script>',
@@ -47,18 +48,22 @@ async function openDashboard(context,rootUri){
       await send({type:"busy"});
       state.inventory=await scanWorkspace(root);
       const features=await host.availability();
-      await send({type:"state",inventory:state.inventory,features,terminals:terminals(),host:vscode.env.appName});
+      const labState=await lab.load(state.inventory);
+      await send({type:"state",inventory:state.inventory,features,terminals:terminals(),host:vscode.env.appName,lab:labState});
     })().catch(error=>send({type:"error",message:error.message})).finally(()=>{pending=null;});
     return pending;
   }
   function indexed(id){if(typeof id!=="string"||!state.inventory?.files.some(f=>f.id===id))throw Error("Refresh the project index before opening that file.");return id;}
+  const lab=createLab({root,send,refresh,inventory:()=>state.inventory,indexed});
   const handlers={
+    ...lab.handlers,
     ready:refresh,refresh,
     async open(m){const file=await resolveFile(root,indexed(m.id));await vscode.commands.executeCommand("vscode.open",vscode.Uri.file(file));},
     async table(m){await send({type:"table",preview:await previewTable(root,indexed(m.id))});},
     async figure(m){await send({type:"figure",preview:await previewFigure(root,indexed(m.id))});},
     async runNative(m){await host.runNative(root,indexed(m.id),true);},
     async runTask(m){await host.runProjectTask(root,indexed(m.id));},
+    async focusView(){const ids=await vscode.commands.getCommands(true);for(const command of ["workbench.action.closePanel","workbench.action.closeAuxiliaryBar","workbench.action.closeSidebar"])if(ids.includes(command))await vscode.commands.executeCommand(command);panel.reveal(vscode.ViewColumn.One);},
     async panel(m){if(!["explorer","terminal","console","plots","variables","git","search"].includes(m.key))throw Error("Unknown IDE panel.");await host.focus(m.key);},
     async newShell(){host.terminal(root);await send({type:"terminals",terminals:terminals()});},
     async focusTerminal(m){const t=state.terminals.get(m.id);if(!t||!vscode.window.terminals.includes(t))throw Error("Terminal no longer exists.");t.show();},

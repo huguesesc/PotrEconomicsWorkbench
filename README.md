@@ -1,6 +1,6 @@
 # Potr Economics Workbench
 
-**Version 0.2.0 — integrated research workspace (development preview).**
+**Version 0.3.0 — research laboratory and literature workspace (development preview).**
 
 Potr is an independent Positron-compatible extension for local-first economics and empirical research. Open a workspace, then select **Potr Economics → Open Research Workbench** or use `Ctrl+Alt+P` (`Cmd+Alt+P` on macOS).
 
@@ -12,6 +12,15 @@ Potr is an independent Positron-compatible extension for local-first economics a
 - Figures: view saved PNG/JPEG/GIF/WebP images from the local project, open other files with the host and jump to live plots. No arbitrary SVG/HTML embedded.
 - Terminals & AI: launch installed Codex, Claude Code, OpenCode or Grok CLI, open shells, see and focus real IDE terminals.
 - Notes and experiments: exclusive creation, plain Markdown, Obsidian-compatible links, no overwrite or migration of existing vaults. Native Markdown editing remains in the IDE.
+
+## Research laboratory and literature
+
+- **Research lab:** inventory of experiment Markdown notes and explicit status metadata, tracked runs with immutable start/finish records, actual exit codes, bounded local logs, selected input SHA-256 hashes, runtime version and Git state. Explicitly select a script and optional experiment, then confirm a run. Native interactive console execution remains separate and is not claimed to be tracked.
+- **Estimate comparison:** choose one to four CSVs with term, estimate and std_error columns, and optional model, sample, estimand, inference, nobs, ci_lower/ci_upper and ci_level. Potr presents supplied numbers without fabricating confidence intervals or causal conclusions. The generated synthetic example includes scripts/export_estimates.R.
+- **Library:** local BibTeX browsing, import of original Zotero exports, read-only local Zotero API (enable it in Zotero Settings → Advanced), search and page navigation, explicitly saved metadata snapshots, verified citation-key copying from unique BibTeX entries, native PDF/document open.
+- **Environment & publishing:** inspect lockfiles, explicitly probe installed R/Python/Quarto/LaTeX/Git/uv commands, and render selected Quarto or LaTeX manuscripts through tracked runs. No automatic dependency installation or publication.
+- **Handoffs:** generate portable Markdown records that link an experiment/run to a user-provided objective, evidence boundaries, independent review and human decision. No automatic provider submission.
+- **Focus view:** hide the host sidebars/panel to give the dashboard room; use native Explorer/console/terminal controls to restore those panels.
 
 ## Try it
 
@@ -29,5 +38,5 @@ Run `npm run check` with Node.js 22+ (no npm install needed for unit tests). Pre
 
 Local trusted desktop only, no automatic agent launches or code execution, no provider credentials, no cloud services. The dashboard reads note content to parse links and local file metadata, not arbitrary dataset contents; preview reads require clicks. Inventory limits: 5,000 files, 20,000 visited entries, depth 16, 600 notes, 512 KiB per note / 24 MiB aggregate. Graph rendering shows at most 160 matching nodes; search/focus to narrow. CSV/TSV quick preview is 256 KiB / 41 rows / 60 columns; figures 8 MiB. Hidden paths and symlinks are excluded. Native Explorer remains available for full navigation. These are bounded UI previews, not analysis or corpus limits. This is not a filesystem sandbox or a guarantee of confidentiality. External terminals and R/Python can execute code with the user's permissions. PDF and other dataset formats use host open behavior; installed viewers may be needed. No Stata.
 
-Positron command IDs are checked against the pinned host source and feature-detected. Native runtime API/session metadata, rich direct dataset integration, full Obsidian syntax, Zotero and structured ACP sessions remain future work. See [roadmap](docs/ROADMAP.md), [dashboard design](docs/DASHBOARD.md), [desktop preview](docs/DESKTOP_PREVIEW.md) and [validation](docs/VALIDATION.md).
+Positron command IDs are checked against the pinned host source and feature-detected. Native runtime API/session metadata, direct Zotero attachment/annotation synchronization, richer dataset integration, full Obsidian syntax, automatic package environment restoration and structured ACP sessions remain future work. Tracked runs are local child processes, not a hermetic sandbox; cancellation signals the direct child only. Logs are bounded to 2 MiB per stream with truncation recorded; there is no execution time limit. Existing projects are not automatically modified to ignore .potr/. See [roadmap](docs/ROADMAP.md), [dashboard design](docs/DASHBOARD.md), [desktop preview](docs/DESKTOP_PREVIEW.md) and [validation](docs/VALIDATION.md).
 
