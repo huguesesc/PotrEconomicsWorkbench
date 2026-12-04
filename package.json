@@ -1,0 +1,149 @@
+{
+  "name": "potr-economics-workbench",
+  "displayName": "Potr Economics Workbench",
+  "description": "Integrated local-first economics research workspace for Positron: notes, graph, data, figures and AI terminals.",
+  "version": "0.2.0",
+  "publisher": "potr-local",
+  "private": true,
+  "engines": {
+    "vscode": "^1.96.0"
+  },
+  "categories": [
+    "Other",
+    "Data Science"
+  ],
+  "main": "./src/extension.js",
+  "extensionKind": [
+    "workspace"
+  ],
+  "activationEvents": [
+    "onView:potr.actions"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    },
+    "virtualWorkspaces": {
+      "supported": false
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "potr.openDashboard",
+        "title": "Open Research Workbench",
+        "category": "Potr"
+      },
+      {
+        "command": "potr.newNote",
+        "title": "New Research Note",
+        "category": "Potr"
+      },
+      {
+        "command": "potr.newTerminal",
+        "title": "New Project Terminal",
+        "category": "Potr"
+      },
+      {
+        "command": "potr.runSelection",
+        "title": "Run R/Python Selection in Console",
+        "category": "Potr"
+      },
+      {
+        "command": "potr.openConsole",
+        "title": "Focus Scientific Console",
+        "category": "Potr"
+      },
+      {
+        "command": "potr.openPlots",
+        "title": "Focus Live Plots",
+        "category": "Potr"
+      },
+      {
+        "command": "potr.openVariables",
+        "title": "Focus Variables",
+        "category": "Potr"
+      },
+      {
+        "command": "potr.newProject",
+        "title": "New Research Project",
+        "category": "Potr"
+      },
+      {
+        "command": "potr.openHome",
+        "title": "Open Research Home",
+        "category": "Potr"
+      },
+      {
+        "command": "potr.newExperiment",
+        "title": "New Experiment Note",
+        "category": "Potr"
+      },
+      {
+        "command": "potr.launchAgent",
+        "title": "Launch AI Terminal",
+        "category": "Potr"
+      },
+      {
+        "command": "potr.openVault",
+        "title": "Open Existing Vault",
+        "category": "Potr"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "potr",
+          "title": "Potr Economics",
+          "icon": "media/potr.svg"
+        }
+      ]
+    },
+    "views": {
+      "potr": [
+        {
+          "id": "potr.actions",
+          "name": "Research tools"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "potr.actions",
+        "contents": "Create a research project or open a local vault. R and Python run in the host IDE."
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "potr.runSelection",
+          "when": "editorLangId == r || editorLangId == python",
+          "group": "navigation@10"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "potr.openDashboard",
+          "when": "view == potr.actions",
+          "group": "navigation"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "potr.openDashboard",
+        "key": "ctrl+alt+p",
+        "mac": "cmd+alt+p",
+        "when": "workspaceFolderCount > 0"
+      }
+    ]
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "check": "node --check src/extension.js && node --check src/project.js && node --check src/agents.js && node --check src/workspace.js && node --check src/host.js && node --check src/dashboard.js && node --check media/dashboard.js && npm test"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/huguesesc/PotrEconomicsWorkbench.git"
+  }
+}

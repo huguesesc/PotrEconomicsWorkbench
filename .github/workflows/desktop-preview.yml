@@ -1,0 +1,103 @@
+name: Real Positron desktop preview
+on:
+  push:
+    branches: ['feat/foundation-v0']
+    paths:
+      - 'src/**'
+      - 'test/gui-smoke.js'
+      - 'test/gui-driver.js'
+      - '.github/workflows/desktop-preview.yml'
+      - 'package.json'
+      - 'media/**'
+  workflow_dispatch:
+concurrency:
+  group: desktop-preview-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      POSITRON_BUILD: 2026.11.1-4
+    steps:
+      - name: Prepare artifact directory
+        run: |
+          echo "POTR_SCREENSHOT_DIR=$RUNNER_TEMP/potr-desktop-preview" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/potr-desktop-preview"
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Set up graphical test dependencies and R
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends xvfb xauth xdotool imagemagick openbox dbus-x11 r-base
+          Rscript --version
+          python3 --version
+      - name: Download pinned official Positron build
+        run: |
+          set -euo pipefail
+          deb="$RUNNER_TEMP/Positron-${POSITRON_BUILD}-x64.deb"
+          curl --fail --location --retry 3 "https://cdn.posit.co/positron/releases/deb/x86_64/Positron-${POSITRON_BUILD}-x64.deb" -o "$deb"
+          digest=$(sha256sum "$deb" | cut -d' ' -f1)
+          echo "Downloaded Positron SHA-256: $digest"
+          # Exact digest observed from the original official download, matching Posit's published prefix.
+          [[ "$digest" == 3569815ed54083add81a7856f81b33a2d64b3c8e349e2b0cff8154d8fbf29106 ]]
+          sudo apt-get install -y --no-install-recommends "$deb"
+          command -v positron
+          positron --version
+      - name: Generate the actual synthetic research project
+        run: |
+          mkdir -p "$POTR_SCREENSHOT_DIR" "$RUNNER_TEMP/potr-profile/User" "$RUNNER_TEMP/potr-extensions"
+          node -e 'require("./src/project").initializeProject(process.env.RUNNER_TEMP,"potr-demo").then(console.log).catch(e=>{console.error(e);process.exit(1)})'
+          cat > "$RUNNER_TEMP/potr-profile/User/settings.json" <<'JSON'
+          {
+            "workbench.colorTheme": "Default Dark Modern",
+            "workbench.startupEditor": "none",
+            "workbench.tips.enabled": false,
+            "workbench.editor.enablePreview": false,
+            "window.restoreWindows": "none",
+            "window.zoomLevel": 0,
+            "extensions.autoUpdate": false,
+            "extensions.autoCheckUpdates": false,
+            "update.mode": "none",
+            "security.workspace.trust.enabled": false,
+            "telemetry.telemetryLevel": "off",
+            "terminal.integrated.defaultProfile.linux": "bash",
+            "terminal.integrated.shellIntegration.enabled": false
+          }
+          JSON
+          node --check test/gui-smoke.js
+      - name: Launch live Positron, run smoke scenario and capture PNG screenshots
+        run: |
+          set -euo pipefail
+          xvfb-run -a -s '-screen 0 1600x1000x24' bash -o pipefail -c '
+            openbox >"$POTR_SCREENSHOT_DIR/window-manager.log" 2>&1 &
+            sleep 2
+            launcher=$(readlink -f "$(command -v positron)")
+            binary=$(realpath "$(dirname "$launcher")/../positron")
+            if [ ! -x "$binary" ]; then binary=/usr/share/positron/positron; fi
+            test -x "$binary" || { echo "Missing direct Positron executable: $binary"; exit 1; }
+            echo "Electron executable: $binary" | tee "$POTR_SCREENSHOT_DIR/launch.log"
+            trap "if [ ! -f \"\$POTR_SCREENSHOT_DIR/01-research-home.png\" ]; then import -window root \"\$POTR_SCREENSHOT_DIR/99-launch-diagnostic.png\" || true; fi" EXIT
+            timeout --kill-after=20s 360s dbus-run-session -- "$binary" --no-sandbox --disable-dev-shm-usage --disable-gpu --verbose --skip-welcome --skip-release-notes --disable-workspace-trust --disable-telemetry --new-window \
+              --user-data-dir="$RUNNER_TEMP/potr-profile" \
+              --extensions-dir="$RUNNER_TEMP/potr-extensions" \
+              --extensionDevelopmentPath="$GITHUB_WORKSPACE" \
+              --extensionTestsPath="$GITHUB_WORKSPACE/test/gui-smoke.js" \
+              "$RUNNER_TEMP/potr-demo" 2>&1 | tee "$POTR_SCREENSHOT_DIR/host.log"
+          '
+          test -f "$POTR_SCREENSHOT_DIR/COMPLETE.txt"
+          ls -lh "$POTR_SCREENSHOT_DIR"
+      - name: Upload desktop screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: potr-real-desktop-screenshots
+          path: ${{ runner.temp }}/potr-desktop-preview
+          if-no-files-found: warn
+          retention-days: 14

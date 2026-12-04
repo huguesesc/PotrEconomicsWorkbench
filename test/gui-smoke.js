@@ -1,0 +1,175 @@
+"use strict";
+// This runs INSIDE a real Positron Extension Development Host, not a DOM mock.
+const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const { execFileSync } = require("node:child_process");
+const vscode = require("vscode");
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const output = process.env.POTR_SCREENSHOT_DIR;
+const checks = [];
+async function until(fn, label, timeout=30000) {
+  const end=Date.now()+timeout;
+  do { if (await fn()) return; await sleep(250); } while (Date.now()<end);
+  throw new Error("Timed out: "+label);
+}
+async function capture(name) {
+  await sleep(1300);
+  execFileSync("import", ["-window","root",path.join(output,name+".png")],{timeout:15000});
+  const st=await fs.stat(path.join(output,name+".png"));
+  assert.ok(st.size>10000, "Screenshot should contain the real desktop");
+  console.log("CAPTURE "+name+" "+st.size+" bytes");
+}
+async function record(name,detail) {
+  checks.push({name,detail,status:"pass"});
+  console.log("PASS "+name+" "+detail);
+  await fs.writeFile(path.join(output,"results.json"),JSON.stringify({host:vscode.env.appName,version:vscode.version,checks},null,2)+"\n");
+}
+async function openFile(root,relative) {
+  const uri=vscode.Uri.file(path.join(root,relative));
+  await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+  await until(()=>vscode.window.activeTextEditor?.document.uri.fsPath===uri.fsPath,relative);
+}
+async function focusPotr() {
+  const commands=await vscode.commands.getCommands(true);
+  if (commands.includes("workbench.view.extension.potr")) await vscode.commands.executeCommand("workbench.view.extension.potr");
+  else await vscode.commands.executeCommand("potr.actions.focus");
+}
+async function typeText(text) {
+  execFileSync("xdotool",["type","--clearmodifiers","--delay","45",text]);
+  execFileSync("xdotool",["key","Return"]);
+}
+
+let guiSequence=0;
+function gui(panel,op,selector,text){
+  return new Promise((resolve,reject)=>{
+    const id=++guiSequence;
+    let subscription;
+    const timer=setTimeout(()=>{subscription?.dispose();reject(Error("Webview DOM driver timed out: "+selector));},8000);
+    subscription=panel.webview.onDidReceiveMessage(m=>{
+      if(m?.type!=="potrGuiTestResult"||m.result?.id!==id)return;
+      clearTimeout(timer);subscription.dispose();resolve(m.result);
+    });
+    Promise.resolve(panel.webview.postMessage({type:"potrGuiTest",id,op,selector,text})).catch(error=>{clearTimeout(timer);subscription.dispose();reject(error);});
+  });
+}
+async function inspect(panel,selector,accept,label){
+  let last;
+  await until(async()=>{try{last=await gui(panel,"inspect",selector);return last.ok&&accept(last);}catch{return false;}},label,35000);
+  return last;
+}
+async function click(panel,selector,text){
+  const result=await gui(panel,"click",selector,text);
+  assert.ok(result.ok,result.error);
+}
+async function focusFullWindow(){
+  execFileSync("xdotool",["key","alt+F10"]);
+  const commands=await vscode.commands.getCommands(true);
+  for(const cmd of ["workbench.action.closePanel","workbench.action.closeAuxiliaryBar","workbench.action.closeSidebar"]){
+    if(commands.includes(cmd))await vscode.commands.executeCommand(cmd);
+  }
+  execFileSync("xdotool",["mousemove","20","20"]);
+}
+
+async function run() {
+  assert.ok(output, "POTR_SCREENSHOT_DIR is required");
+  await fs.mkdir(output,{recursive:true});
+  try {
+    assert.match(vscode.env.appName,/positron/i);
+    assert.ok(vscode.workspace.isTrusted,"synthetic test workspace must be trusted");
+    const extension=vscode.extensions.getExtension("potr-local.potr-economics-workbench");
+    assert.ok(extension,"Potr extension loaded by host");
+    await extension.activate();
+    const root=vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    assert.ok(root,"fixture folder opened");
+    await fs.access(path.join(root,"research.json"));
+    await record("real-host-activation",vscode.env.appName+" "+vscode.version);
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    await focusPotr();
+    await vscode.commands.executeCommand("potr.openHome");
+    await until(()=>vscode.window.activeTextEditor?.document.fileName.endsWith("Start here.md"),"research home");
+    await capture("01-research-home");
+    await record("research-home","Potr Open Research Home opens the generated note");
+
+    // Exercise the real Potr command and its text input through the desktop.
+    const action=vscode.commands.executeCommand("potr.newExperiment");
+    await sleep(1800);
+    await typeText("baseline-regression");
+    await Promise.race([action,sleep(20000).then(()=>{throw Error("Experiment input did not complete")})]);
+    const note=path.join(root,"notes","experiments","baseline-regression.md");
+    await until(async()=>{try{await fs.access(note);return true;}catch{return false;}}, "experiment file");
+    assert.match(await fs.readFile(note,"utf8"),/Identification assumptions and threats/);
+    await until(()=>vscode.window.activeTextEditor?.document.uri.fsPath===note,"experiment note active");
+    await focusPotr();
+    await capture("02-experiment-note");
+    await record("create-experiment","Actual command, typed input, generated file and opened note");
+
+    // Display genuine R and Python computation in an integrated terminal.
+    // These are subprocesses, not native Positron runtime API integration.
+    await openFile(root,"scripts/analysis.R");
+    const terminal=vscode.window.createTerminal({name:"Potr · R + Python smoke",cwd:vscode.Uri.file(root)});
+    terminal.show(true);
+    terminal.sendText("Rscript scripts/analysis.R && python3 scripts/analysis.py && touch .potr-gui-smoke-ok",true);
+    await until(async()=>{try{await fs.access(path.join(root,".potr-gui-smoke-ok"));return true;}catch{return false;}}, "R/Python terminal success",60000);
+    await capture("03-r-python-execution");
+    await record("scientific-terminal","Actual R and Python scripts completed; both assert slope = 2");
+
+    // Open the real provider menu. Cancel instead of starting authenticated CLIs.
+    const launch=vscode.commands.executeCommand("potr.launchAgent");
+    await sleep(1800);
+    await capture("04-agent-picker");
+    execFileSync("xdotool",["key","Escape"]);
+    await Promise.race([launch,sleep(10000).then(()=>{throw Error("Agent picker did not close")})]);
+    await record("agent-picker","Provider selection opened and cancelled without launching an agent");
+
+    // Real R-generated saved figure for the dashboard's local raster viewer.
+    execFileSync("Rscript",["-e",'d <- read.csv("data/example.csv"); png("outputs/example-fit.png",width=1000,height=620,res=120); plot(d$x,d$y,pch=19,col="#176BA0",main="Synthetic regression",xlab="x",ylab="y"); abline(lm(y~x,d),col="#D55E00",lwd=2); dev.off()'],{cwd:root,timeout:30000});
+    const dashboard = await vscode.commands.executeCommand("potr.openDashboard");
+    assert.ok(dashboard, "Dashboard panel returned");
+    assert.equal(dashboard.viewType,"potr.dashboard");
+    await focusFullWindow();
+    dashboard.reveal(vscode.ViewColumn.One);
+    await inspect(dashboard,".metric",r=>r.count===4,"Dashboard metrics rendered");
+    await capture("05-research-dashboard");
+    await record("dashboard-overview","Four real project metrics rendered in the actual workbench DOM");
+    await click(dashboard,'#tabs [data-tab="graph"]');
+    await inspect(dashboard,".knowledge-svg .node",r=>r.count>=5,"Knowledge graph nodes");
+    await click(dashboard,".knowledge-svg .node");
+    await inspect(dashboard,".graph-details",r=>r.text.includes("Backlinks")&&r.text.includes("Open in editor"),"Selected note and backlinks");
+    await capture("06-knowledge-graph");
+    await record("knowledge-graph","Actual linked Markdown nodes and selected-note backlinks rendered");
+    await click(dashboard,'#tabs [data-tab="files"]');
+    await inspect(dashboard,'[data-file="data/example.csv"]',r=>r.count===1,"Indexed example dataset");
+    await click(dashboard,'[data-file="data/example.csv"] button',"Preview");
+    await inspect(dashboard,".table-scroll table",r=>r.count===1&&r.text.includes("x")&&r.text.includes("y"),"Actual CSV preview");
+    await capture("07-files-and-data");
+    await record("data-preview","Actual synthetic CSV opened through the webview request and bounded reader");
+    await click(dashboard,'#tabs [data-tab="figures"]');
+    await inspect(dashboard,'[data-file="outputs/example-fit.png"]',r=>r.count===1,"Indexed R figure");
+    await click(dashboard,'[data-file="outputs/example-fit.png"] button',"View");
+    await inspect(dashboard,"img.figure",r=>r.count===1&&r.loaded,"Actual PNG loaded");
+    await capture("08-figure-viewer");
+    await record("figure-viewer","Actual R-generated PNG passed signature check and loaded into raster viewer");
+    await click(dashboard,'#tabs [data-tab="agents"]');
+    await inspect(dashboard,"main",r=>r.text.includes("R + Python smoke")&&r.text.includes("Claude Code"),"Real terminals and agent actions");
+    await capture("09-terminal-and-agents");
+    await record("terminal-dashboard","Terminal dashboard lists real integrated scientific shell and provider actions");
+    dashboard.dispose();
+    // Exercise native R execution from Potr, not merely a shell command.
+    const nativePath=path.join(root,"scripts","native-smoke.R");
+    const marker=path.join(root,".potr-native-r-ok");
+    await fs.writeFile(nativePath,'potr_native_smoke <- 2 + 3\nwriteLines(as.character(potr_native_smoke), '+JSON.stringify(marker)+')\nplot(c(1,2,3), c(3,5,7), pch=19)\n');
+    await openFile(root,"scripts/native-smoke.R");
+    const editor=vscode.window.activeTextEditor,doc=editor.document;
+    editor.selection=new vscode.Selection(new vscode.Position(0,0),doc.lineAt(doc.lineCount-1).range.end);
+    await vscode.commands.executeCommand("potr.runSelection");
+    await until(async()=>{try{return (await fs.readFile(marker,"utf8")).trim()==="5";}catch{return false;}}, "Native R result",75000);
+    await record("native-r","Potr invoked the real Positron R runtime and confirmed the expected result");
+    await fs.writeFile(path.join(output,"COMPLETE.txt"),"Desktop smoke checks passed. No provider credentials or personal data used.\n");
+  } catch(error) {
+    try { await capture("99-failure"); } catch (_) {}
+    await fs.writeFile(path.join(output,"failure.txt"),String(error.stack||error)+"\n");
+    throw error;
+  }
+}
+module.exports={run};
