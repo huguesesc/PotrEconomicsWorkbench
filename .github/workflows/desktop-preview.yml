@@ -41,8 +41,8 @@ jobs:
           curl --fail --location --retry 3 "https://cdn.posit.co/positron/releases/deb/x86_64/Positron-${POSITRON_BUILD}-x64.deb" -o "$deb"
           digest=$(sha256sum "$deb" | cut -d' ' -f1)
           echo "Downloaded Positron SHA-256: $digest"
-          # Published 7-character checksum prefix in Posit's download table; HTTPS official CDN.
-          [[ "$digest" == 3569815* ]]
+          # Exact digest observed from the original official download, matching Posit's published prefix.
+          [[ "$digest" == 3569815ed54083add81a7856f81b33a2d64b3c8e349e2b0cff8154d8fbf29106 ]]
           sudo apt-get install -y --no-install-recommends "$deb"
           command -v positron
           positron --version
@@ -74,7 +74,13 @@ jobs:
           xvfb-run -a -s '-screen 0 1600x1000x24' bash -o pipefail -c '
             openbox >"$POTR_SCREENSHOT_DIR/window-manager.log" 2>&1 &
             sleep 2
-            timeout --kill-after=20s 240s positron --disable-gpu --skip-welcome --skip-release-notes --disable-workspace-trust --disable-telemetry --new-window \
+            launcher=$(readlink -f "$(command -v positron)")
+            binary=$(realpath "$(dirname "$launcher")/../positron")
+            if [ ! -x "$binary" ]; then binary=/usr/share/positron/positron; fi
+            test -x "$binary" || { echo "Missing direct Positron executable: $binary"; exit 1; }
+            echo "Electron executable: $binary" | tee "$POTR_SCREENSHOT_DIR/launch.log"
+            trap "if [ ! -f \"\$POTR_SCREENSHOT_DIR/01-research-home.png\" ]; then import -window root \"\$POTR_SCREENSHOT_DIR/99-launch-diagnostic.png\" || true; fi" EXIT
+            timeout --kill-after=20s 240s dbus-run-session -- "$binary" --no-sandbox --disable-dev-shm-usage --disable-gpu --verbose --skip-welcome --skip-release-notes --disable-workspace-trust --disable-telemetry --new-window \
               --user-data-dir="$RUNNER_TEMP/potr-profile" \
               --extensions-dir="$RUNNER_TEMP/potr-extensions" \
               --extensionDevelopmentPath="$GITHUB_WORKSPACE" \
