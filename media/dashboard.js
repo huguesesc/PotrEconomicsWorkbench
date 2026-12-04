@@ -1,8 +1,9 @@
 "use strict";
 (() => {
   const vscode=acquireVsCodeApi(),$=id=>document.getElementById(id),main=$("main"),nav=$("tabs");
-  const tabs=[["home","Overview"],["graph","Knowledge graph"],["files","Files & data"],["figures","Figures"],["agents","Terminals & AI"]];
+  const tabs=[["home","Overview"],["graph","Knowledge graph"],["files","Files & data"],["figures","Figures"],["agents","Terminals & AI"],["lab","Research lab"],["library","Library"],["environment","Environment"]];
   let inventory=null,features={},terms=[],host="",tab=vscode.getState()?.tab||"home",query="",kind="all",noteQuery="",selectedNote="",localGraph=false,selectedFigure="",table=null,figure=null;
+  let lab={experiments:[],runs:[],dependencies:[],warnings:[]},labScript="",labExperiment="",labRun="",runDetails=null,comparison=null,bibSelection="",bibQuery="",bibliography=null,zoteroQuery="",zotero=null,versions=[];
   let transform={x:0,y:0,k:1};
   const post=(type,props={})=>vscode.postMessage({type,...props});
   function el(tag,cls,text){const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=String(text);return node;}
@@ -45,6 +46,8 @@
     if(!g.nodes.length)right.append(el("p","empty","Add Markdown notes to build a graph."));
     right.append(button("Open knowledge graph",()=>navigate("graph"),"primary"));
     add(columns,left,right);main.append(columns);
+    const researchLinks=section("Research workflow","Move from evidence and hypotheses to documented empirical results.");
+    const researchActions=el("div","quick-actions");add(researchActions,button("Research lab · "+lab.experiments.length+" experiments",()=>navigate("lab"),"primary"),button("Library & citations",()=>navigate("library")),button("Environment & publishing",()=>navigate("environment")));researchLinks.append(researchActions);main.append(researchLinks);
     if(inventory.warnings.length){const warn=section("Index notices");inventory.warnings.forEach(w=>warn.append(el("p","muted",w)));main.append(warn);}
   }
   function svgEl(tag,attrs={},text){const e=document.createElementNS("http://www.w3.org/2000/svg",tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));if(text!==undefined)e.textContent=String(text);return e;}
@@ -171,18 +174,141 @@
     const guide=section("Research reproducibility","Use project-local instructions and experiment notes for portable handoffs. Do not send confidential inputs to external model providers without authorization.");
     add(guide,button("Open research home",()=>post("openHome")),button("New experiment",()=>post("newExperiment")));main.append(guide);
   }
+
+  function field(label,control){const wrap=el("label","lab-field");return add(wrap,el("span","muted",label),control);}
+  function selectField(label,items,selected,onChange,emptyLabel="Choose…"){
+    const s=el("select","filter lab-select");s.setAttribute("aria-label",label);
+    const empty=el("option","",emptyLabel);empty.value="";s.append(empty);
+    for(const item of items){const option=el("option","",item.label);option.value=item.id;s.append(option);}
+    s.value=items.some(i=>i.id===selected)?selected:"";s.addEventListener("change",()=>onChange(s.value));return field(label,s);
+  }
+  function stateText(s){return String(s||"unknown").replace(/-/g," ");}
+  function pill(s){const p=el("span","run-state "+(["succeeded","validated"].includes(s)?"positive":["failed","launch-error","rejected"].includes(s)?"negative":["running","in-progress","review"].includes(s)?"active-state":""),stateText(s));return p;}
+  function researchLab(){
+    const intro=section("Research laboratory","Experiments, executed specifications, reproducibility records and handoffs. Process success is not scientific validation.");
+    const actions=el("div","quick-actions");add(actions,button("+ Experiment",()=>post("newExperiment"),"primary"),button("Compare estimate CSVs",()=>post("compareEstimates")),button("New agent handoff",()=>post("newHandoff",{experiment:labExperiment||null,runId:labRun||null})),button("Refresh ledger",()=>post("refresh")));intro.append(actions);main.append(intro);
+    const cols=el("div","columns lab-columns"),experiments=section("Experiments",lab.experiments.length+" indexed notes · open Markdown to edit status and scientific design."),execute=section("Tracked execution","Run in the project root using an installed CLI. Select additional inputs to hash before confirming execution.");
+    if(lab.experiments.length){
+      for(const ex of lab.experiments.slice(0,100)){
+        const row=el("div","file-row"),info=el("div","file-info");add(info,button(ex.title,()=>post("open",{id:ex.id}),"text-button"),el("small","muted break",ex.id));add(row,info,pill(ex.status),button(labExperiment===ex.id?"Selected":"Select",()=>{labExperiment=ex.id;render();}));experiments.append(row);
+      }
+    }else experiments.append(el("p","empty","Create an experiment note to organize hypotheses, specifications and review."));
+    const scripts=inventory.files.filter(f=>/\.(r|py|qmd|tex)$/i.test(f.id));
+    const forms=el("div","lab-form");
+    add(forms,selectField("Script or manuscript",scripts.map(f=>({id:f.id,label:f.id})),labScript,v=>{labScript=v;}),selectField("Link experiment (optional)",lab.experiments.map(e=>({id:e.id,label:e.title})),labExperiment,v=>{labExperiment=v;},"No experiment"));
+    execute.append(forms);
+    const start=button("Prepare tracked run",()=>{if(!labScript){status("Select a script or manuscript.",true);return;}post("trackedRun",{id:labScript,experiment:labExperiment||null});},"primary");
+    execute.append(start);execute.append(el("p","muted small-space","Records selected input hashes, executable version, Git state, local logs and actual process exit. Never installs packages or auto-runs an agent."));
+    add(cols,experiments,execute);main.append(cols);
+    const ledger=section("Run history","Latest local run records · incomplete records are not assumed successful.");
+    for(const r of lab.runs){
+      const row=el("div","file-row run-row"),info=el("div","file-info");
+      add(info,button(r.script,()=>{labRun=r.id;post("inspectRun",{id:r.id});},"text-button"),el("small","muted break",r.id+" · "+r.tool+" · "+r.inputs+" input hashes"),el("small","muted",r.started||""));
+      add(row,info,pill(r.status));
+      const actions=el("div","row-actions");add(actions,button("Inspect",()=>{labRun=r.id;post("inspectRun",{id:r.id});}));
+      if(r.status==="running")actions.append(button("Cancel",()=>post("cancelRun",{id:r.id})));row.append(actions);ledger.append(row);
+    }
+    if(!lab.runs.length)ledger.append(el("p","empty","No tracked runs. Native interactive console use is separate."));
+    main.append(ledger);
+    if(runDetails){
+      const s=runDetails.start,f=runDetails.finish,d=section("Run detail",s.id);
+      add(d,el("h3","",s.script),pill(runDetails.status),el("p","muted break",s.runtimeVersion||"Runtime version unavailable"),el("p","muted break","Git: "+(s.git?.commit||"not available")+" · "+(s.git?.dirty===true?"dirty working tree":s.git?.dirty===false?"clean at start":"working-tree state unknown")));
+      if(f)add(d,el("p","muted","Exit: "+String(f.exitCode??"none")+" · "+(f.finished||"")+" · "+(f.stdoutTruncated||f.stderrTruncated?"logs truncated":"logs within capture bound")));
+      const files=el("div","quick-actions");for(const [name,label] of [["start.json","Start record"],["stdout.log","Stdout"],["stderr.log","Stderr"],...(f?[["finish.json","Finish record"]]:[])])files.append(button(label,()=>post("openRunArtifact",{id:s.id,name})));d.append(files);
+      d.append(el("h3","","Declared inputs · SHA-256"));
+      for(const input of s.inputs){const row=el("div","hash-row");add(row,el("span","break",input.id),el("code","break",input.sha256));d.append(row);}
+      d.append(el("p","notice",s.provenanceScope||"Recorded inputs only."));main.append(d);
+    }
+    if(comparison){
+      const cmp=section("Estimate comparison",comparison.notice);
+      const wrap=el("div","table-scroll"),table=el("table"),body=el("tbody");
+      const labels=["Source / model","Term","Estimate","Std. error","CI (supplied)","N","Sample / estimand / inference"];
+      const header=el("tr");labels.forEach(x=>header.append(el("th","",x)));body.append(header);
+      for(const source of comparison.files)for(const r of source.rows){
+        const tr=el("tr"),values=[source.id+" · "+r.model,r.term,String(r.estimate),String(r.stdError),r.ciLower===undefined?"—":"["+r.ciLower+", "+r.ciUpper+"]"+(r.ci_level?" ("+r.ci_level+")":""),r.nobs??"—",[r.sample,r.estimand,r.inference,r.specification].filter(Boolean).join(" · ")||"Not recorded"];
+        values.forEach((v,i)=>tr.append(el("td",i===2||i===3?"numeric":"",v)));body.append(tr);
+      }
+      add(table,body);wrap.append(table);cmp.append(wrap);main.append(cmp);
+    }
+    if(lab.warnings.length){const warn=section("Lab notices");lab.warnings.forEach(w=>warn.append(el("p","notice",w)));main.append(warn);}
+  }
+  function literature(){
+    const cols=el("div","columns library-columns"),refs=section("Project bibliography","Open the original BibTeX file, inspect basic metadata, or import an export from Zotero without changing its bytes."),local=section("Zotero desktop","Read-only local API. Enable access in Zotero Settings → Advanced; no cloud credentials or writes.");
+    const bibs=inventory.files.filter(f=>f.kind==="bibliography");
+    refs.append(selectField("Bibliography",bibs.map(f=>({id:f.id,label:f.id})),bibSelection,v=>{bibSelection=v;}, "Choose a .bib file"));
+    const actions=el("div","quick-actions");
+    add(actions,button("Read bibliography",()=>{if(!bibSelection){status("Choose a bibliography.",true);return;}post("readBibliography",{id:bibSelection});},"primary"),button("Import .bib",()=>post("importBibliography")));refs.append(actions);
+    if(bibliography){
+      refs.append(el("h3","break",bibliography.id));refs.append(button("Open original",()=>post("open",{id:bibliography.id})));
+      const search=input("Filter citation metadata…",bibQuery,v=>{bibQuery=v;drawBib();});refs.append(search);
+      const list=el("div","bibliography-list");refs.append(list);
+      function drawBib(){
+        list.replaceChildren();const q=bibQuery.toLowerCase(),items=bibliography.items.filter(i=>[i.title,i.authors,i.key,i.date,i.doi].join(" ").toLowerCase().includes(q));
+        list.append(el("p","muted",items.length+" matching preview entries"));
+        for(const i of items.slice(0,100)){
+          const card=el("article","reference-row"),head=el("div","reference-head");
+          add(head,el("strong","break",i.title||"(Title not supplied)"),el("small","muted break",[i.authors,i.date,i.venue].filter(Boolean).join(" · ")),el("code","break",i.key),el("small","muted break",i.doi?"DOI: "+i.doi:""));
+          add(card,head);
+          if(i.duplicate)card.append(el("p","notice","Duplicate key — resolve in the source bibliography."));
+          else card.append(button("Copy @key",()=>post("copyCitation",{key:i.key})));
+          list.append(card);
+        }
+        if(!items.length)list.append(el("p","empty","No matching bibliography entries."));
+      }
+      drawBib();
+      bibliography.warnings.forEach(w=>refs.append(el("p","notice",w)));
+      refs.append(el("p","muted",bibliography.notice));
+    }
+    const queryBox=input("Search Zotero title / creator…",zoteroQuery,v=>zoteroQuery=v);local.append(queryBox);
+    const controls=el("div","quick-actions");add(controls,button("Read Zotero",()=>post("readZotero",{query:zoteroQuery,start:0}),"primary"));
+    if(zotero){if(zotero.start>0)controls.append(button("Previous page",()=>post("readZotero",{query:zotero.query,start:Math.max(0,zotero.start-100)})));if(zotero.hasNext)controls.append(button("Next page",()=>post("readZotero",{query:zotero.query,start:zotero.start+100})));controls.append(button("Save selected metadata",()=>post("saveZotero")));}
+    local.append(controls);
+    if(zotero){
+      local.append(el("p","muted",zotero.items.length+" displayed items · offset "+zotero.start+(zotero.total!==null?" · "+zotero.total+" reported results":"")));
+      const list=el("div","bibliography-list");for(const i of zotero.items){
+        const row=el("article","reference-row");add(row,el("strong","break",i.title||"(Untitled)"),el("p","muted break",[i.authors,i.date,i.venue].filter(Boolean).join(" · ")),el("small","muted break","Zotero key: "+i.key+(i.doi?" · DOI: "+i.doi:"")));list.append(row);
+      }local.append(list);
+    }else local.append(el("p","empty","Nothing is read from your library until you choose Read Zotero."));
+    main.append(add(cols,refs,local));
+    const papers=section("Project documents","Open project-local PDFs and other documents with the IDE's registered viewer.");
+    const docs=inventory.files.filter(f=>f.kind==="document"||f.id.startsWith("literature/imports/")&&f.kind==="metadata");
+    docs.slice(0,100).forEach(f=>papers.append(fileRow(f)));if(!docs.length)papers.append(el("p","empty","No local documents indexed."));main.append(papers);
+  }
+  function environment(){
+    const cols=el("div","columns"),env=section("Runtime environment","Explicit version checks of local executables. No installation, dependency restore or model calls."),deps=section("Dependency declarations","Open lockfiles and environment specifications in the native editor.");
+    env.append(button("Check installed tools",()=>post("probeEnvironment"),"primary"));
+    if(versions.length)for(const v of versions){const row=el("div","file-row"),info=el("div","file-info");add(info,el("strong","",v.name+" · "+v.command),el("small","muted break",v.value||"Version not reported"));add(row,info,pill(v.available?"available":"unavailable"));env.append(row);}
+    else env.append(el("p","empty","Version probes run only on request."));
+    for(const d of lab.dependencies){const f=inventory.files.find(x=>x.id===d.id);if(f)deps.append(fileRow(f));}
+    if(!lab.dependencies.length)deps.append(el("p","empty","No recognized renv, uv, Python or Quarto dependency declarations indexed."));
+    main.append(add(cols,env,deps));
+    const pub=section("Manuscripts and publishing","Explicit local Quarto/LaTeX render jobs, recorded in the research lab. Rendering may execute code; no files are published remotely.");
+    const manuscripts=inventory.files.filter(f=>/\.(qmd|tex)$/i.test(f.id));
+    for(const f of manuscripts){const row=el("div","file-row"),info=el("div","file-info");add(info,button(f.name,()=>post("open",{id:f.id}),"text-button"),el("small","muted break",f.id));add(row,info,button("Render tracked",()=>post("trackedRun",{id:f.id,experiment:labExperiment||null})));pub.append(row);}
+    if(!manuscripts.length)pub.append(el("p","empty","Add a Quarto .qmd or LaTeX .tex manuscript."));
+    main.append(pub);
+  }
+
   function render(){setTabs();main.replaceChildren();if(!inventory){main.append(el("div","empty","Loading project inventory…"));return;}
     $("project").textContent=inventory.name+" · Research workbench";$("host").textContent=host+" · Local";
-    if(tab==="graph")graph();else if(tab==="files")files();else if(tab==="figures")figures();else if(tab==="agents")agents();else overview();
+    if(tab==="graph")graph();else if(tab==="files")files();else if(tab==="figures")figures();else if(tab==="agents")agents();else if(tab==="lab")researchLab();else if(tab==="library")literature();else if(tab==="environment")environment();else overview();
   }
+  $("focus-view").addEventListener("click",()=>post("focusView"));
   $("refresh").addEventListener("click",()=>post("refresh"));
   $("new-note").addEventListener("click",()=>post("newNote"));
   $("new-experiment").addEventListener("click",()=>post("newExperiment"));
   window.addEventListener("message",e=>{
     const m=e.data;if(!m||typeof m.type!=="string")return;
     if(m.type==="busy")status("Indexing local project…");
-    else if(m.type==="state"){inventory=m.inventory;features=m.features;terms=m.terminals;host=m.host;status(inventory.files.length+" files indexed · "+inventory.graph.nodes.length+" notes · local only");render();}
+    else if(m.type==="state"){inventory=m.inventory;features=m.features;terms=m.terminals;host=m.host;if(m.lab)lab=m.lab;status(inventory.files.length+" files indexed · "+inventory.graph.nodes.length+" notes · local only");render();}
     else if(m.type==="error")status(m.message,true);
+    else if(m.type==="notice")status(m.message);
+    else if(m.type==="lab"){lab=m.lab;if(tab==="lab"||tab==="home"||tab==="environment")render();}
+    else if(m.type==="runDetails"){runDetails=m.record;if(tab==="lab")render();}
+    else if(m.type==="estimateComparison"){comparison=m.comparison;status("Estimate comparison loaded");if(tab==="lab")render();}
+    else if(m.type==="bibliography"){bibliography=m.bibliography;bibSelection=bibliography.id;status("Bibliography metadata loaded");if(tab==="library")render();}
+    else if(m.type==="zotero"){zotero=m.zotero;status("Local Zotero metadata loaded");if(tab==="library")render();}
+    else if(m.type==="environment"){versions=m.versions;status("Local environment check complete");if(tab==="environment")render();}
     else if(m.type==="terminals"){terms=m.terminals;if(tab==="agents")render();}
     else if(m.type==="table"){table=m.preview;status("Local data preview ready");if(tab==="files")render();}
     else if(m.type==="figure"){figure=m.preview;status("Local figure ready");if(tab==="figures")render();}

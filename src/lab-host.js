@@ -28,7 +28,7 @@ function createLab({root,send,refresh,inventory,indexed}){
   }
   function chooseFiles(predicate,placeholder){
     const options=(inventory()?.files||[]).filter(predicate).map(f=>({label:f.id,description:f.kind,id:f.id}));
-    if(!options.length)throw Error("No matching indexed files. Refresh the workbench.");
+    if(!options.length)return Promise.resolve([]);
     return vscode.window.showQuickPick(options,{canPickMany:true,placeHolder:placeholder,matchOnDescription:true,ignoreFocusOut:true});
   }
   const handlers={
@@ -79,7 +79,7 @@ function createLab({root,send,refresh,inventory,indexed}){
       if(chosen[0].scheme!=="file")throw Error("Choose a local file.");
       const file=await library.importBibtex(root,chosen[0].fsPath);
       await refresh();
-      const id=path.relative(root,file).split(path.sep).join("/");
+      const id=path.relative(await require("node:fs/promises").realpath(root),file).split(path.sep).join("/");
       bib=await library.bibliography(root,id);await send({type:"bibliography",bibliography:bib});
       await send({type:"notice",message:"Imported original BibTeX bytes without overwriting existing bibliographies."});
     },
