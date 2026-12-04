@@ -4,3 +4,9 @@
 test/**
 docs/**
 AGENTS.md
+.gitignore
+.vscodeignore
+.env
+.env.*
+*.vsix
+node_modules/**

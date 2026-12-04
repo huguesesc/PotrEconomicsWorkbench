@@ -4,6 +4,10 @@
 
 From repository root: `npm run check` (Node.js 22+). Tests use temporary directories and no network or credentials. They check portable names, project template, non-overwrite, existing directory preservation, unique experiments, project markers, symlink rejection, fixed provider commands and manifest contributions. GitHub CI is intended to run this on Ubuntu, Windows and macOS. These tests are not an editor-host integration test.
 
+## Recorded foundation results
+
+Initial commit `24fc86a1f065d93093bfcea261336c43a9829e90`: [GitHub Actions run 47328494207](https://github.com/huguesesc/PotrEconomicsWorkbench/actions/runs/47328494207) completed successfully on Ubuntu, Windows and macOS. Ubuntu logs explicitly report 9 passed, 0 failed, 0 skipped. The package job added subsequently uses pinned VSCE 4.1.0 and checks archive contents before uploading a short-lived private artifact. Packaging is not equivalent to host integration testing.
+
 ## Live smoke test (not yet executed)
 
 Run independently on Windows and macOS with current stable Positron.

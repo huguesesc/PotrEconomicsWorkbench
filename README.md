@@ -17,7 +17,7 @@ No third-party runtime dependency, cloud service, API key collection, autonomous
 5. In the new research folder, install the optional Foam extension from the host's available gallery (verify compatibility). Start an R or Python session and run the synthetic example from the project root; both should estimate slope 2.
 6. Launch an installed agent using Potr. Each invocation opens a separate terminal in the selected workspace. No agent is launched by activation.
 
-Manual VSIX packaging: from the repo root, use `npx --yes @vscode/vsce package --allow-missing-repository --skip-license` (review the packaging dependency and flags; pin a reviewed version before release). In Positron use **Extensions: Install from VSIX**. Packaging and live host compatibility are still unverified.
+Private preview VSIX: the GitHub Actions workflow builds an installable artifact after the test matrix passes. Download the ZIP from the successful run's Artifacts section, extract `potr-economics-workbench.vsix`, and in Positron choose **Extensions: Install from VSIX**. Alternatively, build from the repo root with `npx --yes @vscode/vsce@4.1.0 package --no-dependencies --skip-license --out potr-economics-workbench.vsix`. This is a private preview, not a marketplace publication. Live host compatibility still requires manual testing.
 
 ## Scope and limits
 

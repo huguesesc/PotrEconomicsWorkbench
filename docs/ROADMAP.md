@@ -5,7 +5,9 @@
 - [x] New project templates, linked notes, exclusive experiment creation.
 - [x] Interactive AI terminal launcher for four installed providers.
 - [x] Synthetic R/Python examples and unit tests.
-- [ ] Verify automated tests against committed tree.
+- [x] Verify automated tests against initial committed tree (9/9 cases on Ubuntu, Windows and macOS; [run 47328494207](https://github.com/huguesesc/PotrEconomicsWorkbench/actions/runs/47328494207)).
+- [x] Add a private VSIX build and archive-content check to CI.
+- [ ] Verify VSIX build results.
 - [ ] Test live Positron on Windows and macOS; verify VSIX packaging.
 - [ ] Test actual R and Python examples, Foams links/backlinks/graph and installed agent launches.
 

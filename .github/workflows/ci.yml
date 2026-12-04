@@ -18,3 +18,38 @@ jobs:
         with:
           node-version: '22'
       - run: npm run check
+
+  package:
+    needs: checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build private preview VSIX
+        run: npx --yes @vscode/vsce@4.1.0 package --no-dependencies --skip-license --out potr-economics-workbench.vsix
+      - name: Verify package contains only expected runtime files
+        run: |
+          python3 - <<'PY'
+          from zipfile import ZipFile
+          from pathlib import PurePosixPath
+          with ZipFile('potr-economics-workbench.vsix') as archive:
+              names = set(archive.namelist())
+              required = {'extension/package.json', 'extension/src/extension.js', 'extension/src/project.js',
+                          'extension/src/agents.js', 'extension/media/potr.svg', 'extension/README.md'}
+              assert required <= names, required - names
+              allowed = required | {'[Content_Types].xml', 'extension.vsixmanifest', 'extension/.gitignore', 'extension/.vscodeignore'}
+              unexpected = {name for name in names if not name.endswith('/')} - allowed
+              assert not unexpected, unexpected
+              assert all('..' not in PurePosixPath(name).parts for name in names)
+              print('Verified VSIX contents:', sorted(names))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: potr-economics-workbench-vsix
+          path: potr-economics-workbench.vsix
+          if-no-files-found: error
+          retention-days: 14
