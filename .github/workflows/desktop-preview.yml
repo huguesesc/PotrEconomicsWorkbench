@@ -1,12 +1,13 @@
 name: Real Positron desktop preview
 on:
-  pull_request:
+  push:
+    branches: ['feat/foundation-v0']
     paths:
       - 'src/**'
-      - 'package.json'
-      - 'media/**'
       - 'test/gui-smoke.js'
       - '.github/workflows/desktop-preview.yml'
+      - 'package.json'
+      - 'media/**'
   workflow_dispatch:
 permissions:
   contents: read
@@ -15,9 +16,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     env:
-      POTR_SCREENSHOT_DIR: ${{ runner.temp }}/potr-desktop-preview
       POSITRON_BUILD: 2026.11.1-4
     steps:
+      - name: Prepare artifact directory
+        run: |
+          echo "POTR_SCREENSHOT_DIR=$RUNNER_TEMP/potr-desktop-preview" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/potr-desktop-preview"
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -67,7 +71,7 @@ jobs:
       - name: Launch live Positron, run smoke scenario and capture PNG screenshots
         run: |
           set -euo pipefail
-          xvfb-run -a -s '-screen 0 1600x1000x24' bash -c '
+          xvfb-run -a -s '-screen 0 1600x1000x24' bash -o pipefail -c '
             openbox >"$POTR_SCREENSHOT_DIR/window-manager.log" 2>&1 &
             sleep 2
             timeout --kill-after=20s 240s positron --disable-gpu --skip-welcome --skip-release-notes --disable-workspace-trust --disable-telemetry --new-window \
@@ -84,6 +88,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: potr-real-desktop-screenshots
-          path: ${{ env.POTR_SCREENSHOT_DIR }}
+          path: ${{ runner.temp }}/potr-desktop-preview
           if-no-files-found: warn
           retention-days: 14
