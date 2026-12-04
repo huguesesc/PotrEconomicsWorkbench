@@ -19,3 +19,7 @@ Open terminals are actual host sessions, not fake agent status. Potr records tra
 ## Acceptance
 
 Unit tests cover wiki resolution/ambiguity, index bounds, hidden files, symlinks, CSV quoting and preview limits, raster signatures, note non-overwrite and command manifest. Live GUI smoke checks are a separate layer; inspect captured PNGs for rendered dashboard correctness. Native runtime invocation, real authenticated agents, external vaults and native data import need live testing. No claims of complete Obsidian or Positron feature parity.
+
+## Live dashboard interaction test
+
+In ExtensionMode.Test only, an excluded test driver clicks real rendered DOM controls and inspects actual DOM results. CI exercises overview metrics, note graph and backlinks, local CSV preview, real R-generated PNG loading and actual terminal navigation, then invokes native R execution through Potr. The driver is not packaged into the VSIX. Native Python runtime execution is not yet a distinct test.

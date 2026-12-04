@@ -5,10 +5,14 @@ on:
     paths:
       - 'src/**'
       - 'test/gui-smoke.js'
+      - 'test/gui-driver.js'
       - '.github/workflows/desktop-preview.yml'
       - 'package.json'
       - 'media/**'
   workflow_dispatch:
+concurrency:
+  group: desktop-preview-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -80,7 +84,7 @@ jobs:
             test -x "$binary" || { echo "Missing direct Positron executable: $binary"; exit 1; }
             echo "Electron executable: $binary" | tee "$POTR_SCREENSHOT_DIR/launch.log"
             trap "if [ ! -f \"\$POTR_SCREENSHOT_DIR/01-research-home.png\" ]; then import -window root \"\$POTR_SCREENSHOT_DIR/99-launch-diagnostic.png\" || true; fi" EXIT
-            timeout --kill-after=20s 240s dbus-run-session -- "$binary" --no-sandbox --disable-dev-shm-usage --disable-gpu --verbose --skip-welcome --skip-release-notes --disable-workspace-trust --disable-telemetry --new-window \
+            timeout --kill-after=20s 360s dbus-run-session -- "$binary" --no-sandbox --disable-dev-shm-usage --disable-gpu --verbose --skip-welcome --skip-release-notes --disable-workspace-trust --disable-telemetry --new-window \
               --user-data-dir="$RUNNER_TEMP/potr-profile" \
               --extensions-dir="$RUNNER_TEMP/potr-extensions" \
               --extensionDevelopmentPath="$GITHUB_WORKSPACE" \

@@ -2,27 +2,33 @@
 const vscode=require("vscode"),crypto=require("node:crypto");
 const {scanWorkspace,resolveFile,previewTable,previewFigure}=require("./workspace"),host=require("./host");
 let current;
-function html(webview,extensionUri){
+function html(webview,extensionUri,testing=false){
   const nonce=crypto.randomBytes(24).toString("hex");
   const css=webview.asWebviewUri(vscode.Uri.joinPath(extensionUri,"media","dashboard.css"));
   const js=webview.asWebviewUri(vscode.Uri.joinPath(extensionUri,"media","dashboard.js"));
+  const testScript=testing?webview.asWebviewUri(vscode.Uri.joinPath(extensionUri,"test","gui-driver.js")):null;
   const csp=["default-src 'none'","img-src data:","style-src "+webview.cspSource,"script-src 'nonce-"+nonce+"'"].join("; ");
   return [
-    "<!doctype html><html lang='en'><head><meta charset='utf-8'>",
+    "<!doctype html><html lang='en'"+(testing?" data-potr-test='true'":"")+"><head><meta charset='utf-8'>",
     "<meta name='viewport' content='width=device-width,initial-scale=1'>",
     '<meta http-equiv="Content-Security-Policy" content="'+csp+'">',
     '<link rel="stylesheet" href="'+css+'"><title>Potr Workbench</title></head>',
     '<body><header class="topbar"><div class="brand"><div class="brand-mark">P</div><div><h1>Potr Economics</h1><p id="project">Opening workspace…</p></div></div><div class="top-actions"><button id="refresh" type="button">Refresh</button><button id="new-note" type="button">+ Note</button><button id="new-experiment" type="button" class="primary">+ Experiment</button></div></header>',
     '<nav id="tabs" aria-label="Research workspace"></nav><main id="main"><div class="empty">Reading the local project inventory…</div></main>',
     '<footer><span id="status" role="status">Local workspace · no model calls</span><span id="host">Connecting to IDE</span></footer>',
-    '<script nonce="'+nonce+'" src="'+js+'"></script></body></html>'
+    '<script nonce="'+nonce+'" src="'+js+'"></script>',
+    testScript?'<script nonce="'+nonce+'" src="'+testScript+'"></script>':'',
+    '</body></html>'
   ].join("");
 }
 async function openDashboard(context,rootUri){
   if(current&&current.root===rootUri.fsPath){current.panel.reveal(vscode.ViewColumn.One);return current.panel;}
   if(current)current.panel.dispose();
+  const testing=context.extensionMode===vscode.ExtensionMode.Test;
+  const localResourceRoots=[vscode.Uri.joinPath(context.extensionUri,"media")];
+  if(testing)localResourceRoots.push(vscode.Uri.joinPath(context.extensionUri,"test"));
   const panel=vscode.window.createWebviewPanel("potr.dashboard","Potr · Research Workbench",vscode.ViewColumn.One,{
-    enableScripts:true,retainContextWhenHidden:false,localResourceRoots:[vscode.Uri.joinPath(context.extensionUri,"media")]
+    enableScripts:true,retainContextWhenHidden:false,localResourceRoots
   });
   const root=rootUri.fsPath,disposables=[];
   const state={root,panel,inventory:null,terminals:new Map(),counter:0,disposed:false};
@@ -77,7 +83,7 @@ async function openDashboard(context,rootUri){
   disposables.push(vscode.window.onDidOpenTerminal(terminalChange),vscode.window.onDidCloseTerminal(terminalChange),vscode.window.onDidChangeActiveTerminal(terminalChange));
   disposables.push(panel.onDidChangeViewState(()=>{if(panel.visible)void refresh();}));
   panel.onDidDispose(()=>{state.disposed=true;clearTimeout(timer);disposables.forEach(d=>d.dispose());if(current===state)current=undefined;});
-  panel.webview.html=html(panel.webview,context.extensionUri);
+  panel.webview.html=html(panel.webview,context.extensionUri,testing);
   return panel;
 }
 module.exports={openDashboard};

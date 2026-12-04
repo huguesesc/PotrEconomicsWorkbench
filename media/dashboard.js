@@ -14,10 +14,10 @@
   function hostButton(label,key){const b=button(label,()=>post("panel",{key}));b.disabled=features[key]===false;if(b.disabled)b.title="Unavailable in current IDE";return b;}
   function bytes(n){return n<1024?n+" B":n<1048576?(n/1024).toFixed(1)+" KB":(n/1048576).toFixed(1)+" MB";}
   function status(text,bad=false){$("status").textContent=text;$("status").classList.toggle("error",bad);}
-  function setTabs(){nav.replaceChildren();for(const [id,label] of tabs){const b=button(label,()=>navigate(id),id===tab?"active":"");b.setAttribute("aria-current",id===tab?"page":"false");nav.append(b);}}
+  function setTabs(){nav.replaceChildren();for(const [id,label] of tabs){const b=button(label,()=>navigate(id),id===tab?"active":"");b.setAttribute("aria-current",id===tab?"page":"false");b.dataset.tab=id;nav.append(b);}}
   function metric(label,n,detail,go){const b=button("",()=>navigate(go),"metric");return add(b,el("span","metric-label",label),el("strong","metric-value",n),el("span","muted",detail));}
   function fileRow(file,options={}){
-    const row=el("div","file-row"),info=el("div","file-info");
+    const row=el("div","file-row"),info=el("div","file-info");row.dataset.file=file.id;
     add(info,button(file.name,()=>post("open",{id:file.id}),"text-button"),el("small","muted",file.id));
     add(row,info,el("span","type",file.kind),el("span","muted size",bytes(file.bytes)));
     const actions=el("div","row-actions");
@@ -149,7 +149,7 @@
     const list=inventory.files.filter(f=>f.kind==="figure").sort((a,b)=>b.modified.localeCompare(a.modified));
     left.append(hostButton("Open live plots pane","plots"));
     for(const f of list.slice(0,200)){
-      const row=el("div","file-row"),info=el("div","file-info");add(info,el("strong","break",f.name),el("small","muted break",f.id+" · "+bytes(f.bytes)));
+      const row=el("div","file-row"),info=el("div","file-info");row.dataset.file=f.id;add(info,el("strong","break",f.name),el("small","muted break",f.id+" · "+bytes(f.bytes)));
       const b=button(/\.(png|jpe?g|gif|webp)$/i.test(f.id)?"View":"Open",()=>{selectedFigure=f.id;figure=null;if(/\.(png|jpe?g|gif|webp)$/i.test(f.id)){post("figure",{id:f.id});status("Loading local figure…");}else post("open",{id:f.id});});
       add(row,info,b);left.append(row);
     }
@@ -187,5 +187,9 @@
     else if(m.type==="table"){table=m.preview;status("Local data preview ready");if(tab==="files")render();}
     else if(m.type==="figure"){figure=m.preview;status("Local figure ready");if(tab==="figures")render();}
   });
+  // Test driver is loaded only by an Extension Development Host in Test mode.
+  if(document.documentElement.dataset.potrTest==="true"){
+    window.addEventListener("potrGuiTestResult",e=>post("potrGuiTestResult",{result:e.detail}));
+  }
   render();post("ready");
 })();
