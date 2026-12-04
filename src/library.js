@@ -79,13 +79,13 @@ function zoteroItems(raw){
     return {key,type:compact(d.itemType,80),title:compact(d.title,600),authors:creators.join("; "),date:compact(d.date,100),doi:compact(d.DOI,250),url:compact(d.url,800),venue:compact(d.publicationTitle||d.bookTitle||d.publisher,300),citationKey:compact(d.citationKey,200)};
   }).filter(Boolean);
 }
-function localZotero({query="",start=0}={}){
+function localZotero({query="",start=0}={},requester=http.get){
   if(typeof query!=="string"||query.length>200||!Number.isSafeInteger(start)||start<0||start>1000000)throw Error("Invalid Zotero page/search.");
   const params=new URLSearchParams({limit:"100",start:String(start),format:"json"});
   if(query.trim())params.set("q",query.trim());
   return new Promise((resolve,reject)=>{
     // Fixed loopback endpoint. No redirects, proxy, authentication, browser Origin or writes.
-    const request=http.get({hostname:"127.0.0.1",port:23119,path:"/api/users/0/items/top?"+params.toString(),headers:{"Zotero-API-Version":"3","User-Agent":"Potr-local-research/0.3","Accept":"application/json"}},response=>{
+    const request=requester({hostname:"127.0.0.1",port:23119,path:"/api/users/0/items/top?"+params.toString(),headers:{"Zotero-API-Version":"3","User-Agent":"Potr-local-research/0.3","Accept":"application/json"}},response=>{
       if(response.statusCode!==200){response.resume();reject(Error(response.statusCode===403?"Enable Zotero's local API in Settings → Advanced.":"Zotero local API returned HTTP "+response.statusCode));return;}
       const chunks=[];let size=0;
       response.on("data",chunk=>{size+=chunk.length;if(size>8*1024*1024){request.destroy(Error("Zotero page exceeded 8 MiB."));return;}chunks.push(chunk);});

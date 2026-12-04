@@ -168,8 +168,11 @@ async function run() {
     await record("research-lab","Real experiment, tracked run and input hashes rendered in lab");
     await click(dashboard,'#tabs [data-tab="library"]');
     await inspect(dashboard,"main",r=>r.text.includes("Project bibliography")&&r.text.includes("Zotero desktop"),"Library workspace");
+    assert.ok((await gui(dashboard,"select",'select[aria-label="Bibliography"]',"literature/references.bib")).ok,"Select original bibliography");
+    await click(dashboard,"button","Read bibliography");
+    await inspect(dashboard,".bibliography-list",r=>r.text.includes("Synthetic example")&&r.text.includes("synthetic-example"),"Actual BibTeX metadata rendered");
     await capture("11-library");
-    await record("library-dashboard","BibTeX selector and read-only Zotero controls rendered; no Zotero request made");
+    await record("library-dashboard","Actual local BibTeX metadata rendered; Zotero controls visible, no real Zotero request made");
     await click(dashboard,'#tabs [data-tab="environment"]');
     await inspect(dashboard,"main",r=>r.text.includes("renv.lock")&&r.text.includes("report.qmd"),"Environment and publishing workspace");
     await capture("12-environment");

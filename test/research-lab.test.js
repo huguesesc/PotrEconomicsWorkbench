@@ -3,7 +3,7 @@ const {test}=require("node:test"),assert=require("node:assert/strict"),fs=requir
 const {initializeProject}=require("../src/project"),{scanWorkspace}=require("../src/workspace");
 const {parseExperiment,listExperiments,handoff,parseEstimates,compareEstimates,dependencyFiles,projectDir}=require("../src/research");
 const {commandFor,hashInput,startRun,listRuns,getRun,runArtifact,cancelRun}=require("../src/runner");
-const {parseBibtex,bibliography,importBibtex,zoteroItems,snapshotZotero}=require("../src/library");
+const {parseBibtex,bibliography,importBibtex,zoteroItems,localZotero,snapshotZotero}=require("../src/library");
 async function scratch(t){const root=await fs.mkdtemp(path.join(os.tmpdir(),"potr-lab-"));t.after(()=>fs.rm(root,{recursive:true,force:true}));return root;}
 async function project(t){return initializeProject(await scratch(t),"demo");}
 test("experiment parser preserves restricted statuses and does not invent validation",()=>{
@@ -91,4 +91,24 @@ test("bounded stdout log records truncation and actual exit",async t=>{
 });
 test("ledger storage rejects symlink/junction escape",async t=>{
   const root=await project(t),other=await scratch(t);await fs.symlink(other,path.join(root,".potr"),"junction");await assert.rejects(projectDir(root,[".potr","runs"],{create:true}),/linked directory/);
+});
+
+test("Zotero API uses a fixed loopback endpoint, page bounds and GET metadata response",async()=>{
+  const {EventEmitter}=require("node:events");
+  function fake(status,payload){
+    return (options,callback)=>{
+      assert.equal(options.hostname,"127.0.0.1");assert.equal(options.port,23119);
+      assert.match(options.path,/^\/api\/users\/0\/items\/top\?/);
+      const query=new URLSearchParams(options.path.split("?")[1]);assert.equal(query.get("q"),"Debt & climate");assert.equal(query.get("start"),"100");assert.equal(query.get("limit"),"100");assert.equal(options.headers["Zotero-API-Version"],"3");
+      const req=new EventEmitter();req.setTimeout=()=>{};req.destroy=e=>req.emit("error",e);
+      queueMicrotask(()=>{const response=new EventEmitter();response.statusCode=status;response.headers={"total-results":"101",location:"https://example.org"};response.resume=()=>{};callback(response);if(status===200){response.emit("data",Buffer.from(JSON.stringify(payload)));response.emit("end");}});
+      return req;
+    };
+  }
+  const opts={query:"Debt & climate",start:100};
+  const page=await localZotero(opts,fake(200,[{key:"ONE",data:{itemType:"book",title:"A book"}}]));
+  assert.equal(page.items[0].title,"A book");assert.equal(page.total,101);assert.equal(page.hasNext,false);
+  await assert.rejects(localZotero(opts,fake(302,[])),/HTTP 302/);
+  await assert.rejects(localZotero(opts,fake(403,[])),/Enable Zotero/);
+  assert.throws(()=>localZotero({start:-1}));
 });
