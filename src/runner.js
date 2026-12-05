@@ -2,6 +2,7 @@
 const fs=require("node:fs"),fsp=require("node:fs/promises"),path=require("node:path"),crypto=require("node:crypto");
 const {spawn,execFile}=require("node:child_process"),{promisify}=require("node:util");
 const {resolveFile}=require("./workspace"),{projectDir,uniqueId,readBounded,parseExperiment}=require("./research");
+const {acquireLock,releaseLock,inspectLock}=require("./run-lock");
 const exec=promisify(execFile), active=new Map(), reserved=new Set();
 const LOG_LIMIT=2*1024*1024;
 const runIdPattern=/^run-[0-9TZ]+-[0-9a-f]{12}$/;
@@ -48,7 +49,8 @@ async function getRun(root,id){
   if(start.schemaVersion!==1||start.id!==id||typeof start.script!=="string"||!Array.isArray(start.inputs))throw Error("Invalid run metadata.");
   let finish=null;try{finish=await safeRecord(dir,"finish.json");if(finish.id!==id||!["succeeded","failed","cancelled","launch-error"].includes(finish.status))throw Error("Invalid finish record.");}catch(e){if(e.code!=="ENOENT")throw e;}
   const canonical=await fsp.realpath(root);
-  return {start,finish,status:finish?.status||(active.has(canonical+"\0"+id)?"running":"incomplete")};
+  let lock=null;try{lock=await inspectLock(canonical);}catch{}
+  return {start,finish,status:finish?.status||(active.has(canonical+"\0"+id)?"running":lock?.runId===id?"lock-held":"incomplete")};
 }
 async function listRuns(root){
   let dir;
@@ -77,9 +79,11 @@ async function startRun(root,request,options={}){
   const selected=request.inputs||[];
   if(!Array.isArray(selected)||selected.length>20||selected.some(v=>typeof v!=="string"))throw Error("Choose at most 20 explicit input files.");
   reserved.add(canonical);
-  let dir,id,key,child,fdOut,fdErr,start,created=false;
+  let dir,id,key,child,fdOut,fdErr,start,owner,created=false;
   try{
     const file=await resolveFile(canonical,script);
+    id=uniqueId("run");key=canonical+"\0"+id;
+    owner=await acquireLock(canonical,id);
     if(experiment){
       const note=await resolveFile(canonical,experiment);
       if(!parseExperiment((await readBounded(note,524288)).toString("utf8"),experiment))throw Error("Selected file is not an experiment.");
@@ -88,7 +92,6 @@ async function startRun(root,request,options={}){
     const inputs=[];for(const input of inputIds)inputs.push(await hashInput(canonical,input));
     const [git,version]=await Promise.all([gitState(canonical),probe(program.command,program.tool==="LaTeX"?["-v"]:["--version"],canonical)]);
     if(!version.available)throw Error(program.command+" unavailable: "+version.value+". Install/configure it separately; Potr never installs dependencies.");
-    id=uniqueId("run");key=canonical+"\0"+id;
     const runs=await projectDir(canonical,[".potr","runs"],{create:true});
     dir=path.join(runs,id);await fsp.mkdir(dir,{mode:0o700});created=true;
     const args=[...program.prefix,file];
@@ -115,9 +118,11 @@ async function startRun(root,request,options={}){
         const finish={schemaVersion:1,id,finished:new Date().toISOString(),status,exitCode:code,signal:signal||null,launchError,loggingError,stdoutTruncated:streams.stdout.truncated,stderrTruncated:streams.stderr.truncated,stdoutBytes:streams.stdout.written,stderrBytes:streams.stderr.written,cancellationScope:cancelRequested?"Direct process signal only; descendants may continue.":null};
         let persisted=true;
         try{await writeRecord(dir,"finish.json",finish);}catch(e){persisted=false;finish.persistenceError=e.message;}
+        let lockReleased=true;
+        try{await releaseLock(canonical,owner);}catch(e){lockReleased=false;finish.lockError=e.message;}
         active.delete(key);reserved.delete(canonical);
-        try{Promise.resolve(options.onFinish?.({id,status,persisted})).catch(()=>{});}catch{}
-        resolve({...finish,persisted});
+        try{Promise.resolve(options.onFinish?.({id,status,persisted,lockReleased})).catch(()=>{});}catch{}
+        resolve({...finish,persisted,lockReleased});
       });
     });
     return {id,start,done};
@@ -125,6 +130,7 @@ async function startRun(root,request,options={}){
     if(child)try{child.kill();}catch{}
     for(const fd of [fdOut,fdErr])if(fd!==undefined)try{fs.closeSync(fd);}catch{}
     if(created&&start)try{await writeRecord(dir,"finish.json",{schemaVersion:1,id,finished:new Date().toISOString(),status:"launch-error",exitCode:null,launchError:error.message});}catch{}
+    if(owner)try{await releaseLock(canonical,owner);}catch(e){error.message+="; lock release failed: "+e.message;}
     if(key)active.delete(key);reserved.delete(canonical);throw error;
   }
 }
@@ -135,4 +141,4 @@ async function cancelRun(root,id){
   return true;
 }
 function cancelAll(){for(const control of active.values())try{control.cancel();}catch{}}
-module.exports={commandFor,toolVersions,hashInput,startRun,listRuns,getRun,runArtifact,cancelRun,cancelAll};
+module.exports={commandFor,toolVersions,hashInput,startRun,listRuns,getRun,runArtifact,cancelRun,cancelAll,inspectLock};
