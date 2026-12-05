@@ -56,3 +56,11 @@
 ## M5 — Distribution
 - Platform installers/VSIX release, compatibility matrix, docs and dependency/licensing review.
 - Decide whether extension-first architecture remains sufficient using evidence.
+
+## M5a — RStudio-style four-pane workspace (v0.5)
+- [x] Apply native Positron Stacked layout with research resources docked alongside Variables.
+- [x] Compact Files, Notes, Graph, Figures, Data and Tools view; alternate native Plots view.
+- [x] Project-scoped state, breadcrumbs, filtering, local note links, preview readers and refresh watchers.
+- [x] Preserve complete dashboard, task ledger and portable CLI as optional tools.
+- [ ] Validate actual pane placement, graphical swap/return, live runtime and cross-platform packages.
+- [ ] Explore standalone host only after native workflow usability is established.

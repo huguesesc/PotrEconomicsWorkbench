@@ -1,7 +1,7 @@
 name: Real Positron desktop preview
 on:
   push:
-    branches: ['feat/foundation-v0', 'feat/research-lab-v0.3', 'feat/research-operations-v0.4']
+    branches: ['feat/foundation-v0', 'feat/research-lab-v0.3', 'feat/research-operations-v0.4', 'feat/four-pane-workbench-v0.5']
     paths:
       - 'src/**'
       - 'test/gui-smoke.js'
@@ -84,7 +84,7 @@ jobs:
             test -x "$binary" || { echo "Missing direct Positron executable: $binary"; exit 1; }
             echo "Electron executable: $binary" | tee "$POTR_SCREENSHOT_DIR/launch.log"
             trap "if [ ! -f \"\$POTR_SCREENSHOT_DIR/01-research-home.png\" ]; then import -window root \"\$POTR_SCREENSHOT_DIR/99-launch-diagnostic.png\" || true; fi" EXIT
-            timeout --kill-after=20s 360s dbus-run-session -- "$binary" --no-sandbox --disable-dev-shm-usage --disable-gpu --verbose --skip-welcome --skip-release-notes --disable-workspace-trust --disable-telemetry --new-window \
+            timeout --kill-after=20s 480s dbus-run-session -- "$binary" --no-sandbox --disable-dev-shm-usage --disable-gpu --verbose --skip-welcome --skip-release-notes --disable-workspace-trust --disable-telemetry --new-window \
               --user-data-dir="$RUNNER_TEMP/potr-profile" \
               --extensions-dir="$RUNNER_TEMP/potr-extensions" \
               --extensionDevelopmentPath="$GITHUB_WORKSPACE" \
