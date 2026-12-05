@@ -1,6 +1,6 @@
 # Potr Economics Workbench
 
-**Version 0.5.0 — four-pane research workspace (development preview).**
+**Version 0.6.0 — linked research assets and execution sessions (development preview).**
 
 Potr is an independent Positron-compatible extension for local-first economics and empirical research. Open a workspace, then select **Potr Economics → Open Four-pane Research Workspace** or use `Ctrl+Alt+P` (`Cmd+Alt+P` on macOS).
 
@@ -13,7 +13,7 @@ Open a local trusted project and use **Potr: Open Four-pane Research Workspace**
 | Upper left | Native script, Markdown, notebook and manuscript editors |
 | Lower left | Actual R/Python console and integrated terminals, including installed AI CLIs |
 | Upper right | Native Variables view; live objects in the selected runtime, not a file index |
-| Lower right | Potr Files, Notes, Graph, Figures, Data, Tools; alternate native live Plots view |
+| Lower right | Potr Files, Notes, Graph, Figures, Data, Links, Sessions, Tools; alternate native live Plots view |
 
 The Resources pane is independently scrollable and resizable using native IDE sashes. It provides folder breadcrumbs, local previews, note backlinks, compact graph controls, local project tools and a launcher for the full research lab. The full-screen dashboard remains available through Ctrl+Alt+Shift+P / Cmd+Alt+Shift+P. Use Potr: Show Live Plots in Output Pane to swap native plots into the lower right; use Potr: Show Research Resources to swap them back without closing your scripts or terminating a runtime. Positron may automatically raise a new native plot in its own Outputs container; the return-to-resources action restores the Session view. Use Potr: Restore Native Layout to return to the standard Stacked preset. No user layout settings are changed on activation; layout changes occur only on explicit commands.
 
@@ -64,3 +64,7 @@ Local trusted desktop only, no automatic agent launches or code execution, no pr
 
 Positron command IDs are checked against the pinned host source and feature-detected. Native runtime API/session metadata, direct Zotero attachment/annotation synchronization, richer dataset integration, full Obsidian syntax, automatic package environment restoration and structured ACP sessions remain future work. Tracked runs are local child processes, not a hermetic sandbox; cancellation signals the direct child only. Logs are bounded to 2 MiB per stream with truncation recorded; there is no execution time limit. Existing projects are not automatically modified to ignore .potr/. See [roadmap](docs/ROADMAP.md), [dashboard design](docs/DASHBOARD.md), [desktop preview](docs/DESKTOP_PREVIEW.md) and [validation](docs/VALIDATION.md).
 
+
+## Linked research and execution sessions (v0.6)
+
+The docked Links tab follows the active indexed editor, or lets you select an asset. It shows incoming and outgoing explicit saved Markdown references to scripts, datasets, figures, notes and other indexed files. Supported forms: basic inline relative Markdown links and explicit-extension non-note wikilinks. No inferred code dependencies. Copy a relative Markdown link for a chosen destination note; Potr never silently edits a note. Sessions lists actual host terminals whose launch directory matches the project, plus a clearly labelled unknown-directory group. Focus an existing terminal without sending input, or deliberately launch a new shell/provider. Host-managed persistence is not provider-session reconstruction. No prompts or credentials are captured.

@@ -51,7 +51,7 @@ jobs:
                           'extension/src/tasks.js', 'extension/src/cli.js', 'extension/src/operations-host.js',
                           'extension/media/dashboard.css', 'extension/media/dashboard.js',
                           'extension/src/layout.js', 'extension/src/resources.js', 'extension/media/resources-model.js',
-                          'extension/media/resources.js', 'extension/media/resources.css',
+                          'extension/media/resources.js', 'extension/media/resources.css', 'extension/src/asset-links.js', 'extension/src/sessions.js',
                           'extension/media/potr.svg', 'extension/readme.md'}
               assert required <= names, required - names
               allowed = required | {'[Content_Types].xml', 'extension.vsixmanifest', 'extension/.gitignore', 'extension/.vscodeignore'}

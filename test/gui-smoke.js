@@ -209,11 +209,12 @@ async function run() {
     await until(async()=>{try{return (await fs.readFile(marker,"utf8")).trim()==="5";}catch{return false;}}, "Native R result",75000);
     await record("native-r","Potr invoked the real Positron R runtime and confirmed the expected result");
     // Real docked four-pane workspace. No additional code editor or variable table is mocked.
+    await fs.appendFile(path.join(root,"notes/Identification.md"),"\n[Analysis](../scripts/analysis.R) · [[data/example.csv]] · ![[outputs/example-fit.png]]\n");
     const applied=await vscode.commands.executeCommand("potr.openFourPane");
     assert.equal(applied?.mode,"four-pane","Native four-pane command applied");
     let resources;
     await until(async()=>{resources=await vscode.commands.executeCommand("potr._testResourcesView");return !!resources&&resources.visible;},"Docked resource view visible");
-    await inspect(resources,"#tabs button",r=>r.count===6,"Six compact resource tabs");
+    await inspect(resources,"#tabs button",r=>r.count===8,"Eight compact resource tabs");
     await click(resources,'#tabs [data-tab="files"]');
     await inspect(resources,'[data-folder="scripts"]',r=>r.count===1,"Indexed script folder");
     await capture("15-four-pane-files");
@@ -247,7 +248,7 @@ async function run() {
     const back=await vscode.commands.executeCommand("potr.focusResources");
     assert.equal(back?.mode,"resources");
     await until(async()=>{resources=await vscode.commands.executeCommand("potr._testResourcesView");return !!resources&&resources.visible;},"Restored resource view");
-    await inspect(resources,"#tabs button",r=>r.count===6,"Resource tabs returned");
+    await inspect(resources,"#tabs button",r=>r.count===8,"Resource tabs returned");
     await click(resources,'#tabs [data-tab="tools"]');
     await inspect(resources,".metrics",r=>r.text.includes("Tracked runs")&&r.text.includes("Tasks"),"Actual research tool counts");
     await capture("20-four-pane-tools");
@@ -255,6 +256,16 @@ async function run() {
     await vscode.commands.executeCommand("potr.openConsole");
     await click(resources,'#tabs [data-tab="graph"]');
     await capture("21-four-pane-final");
+    await click(resources,'#tabs [data-tab="links"]');
+    await inspect(resources,".asset-header",r=>r.text.includes("analysis.R"),"Active editor asset");
+    await inspect(resources,'[data-link="notes/Identification.md"]',r=>r.count===1,"Saved note links to active script");
+    await capture("22-linked-research-assets");
+    await record("linked-assets","Active native script connected to explicit saved Markdown reference");
+    await click(resources,'#tabs [data-tab="sessions"]');
+    await inspect(resources,".session-row",r=>r.count>=1,"Actual integrated terminal list");
+    await click(resources,".session-row button","Focus");
+    await capture("23-execution-sessions");
+    await record("execution-sessions","Actual terminal list rendered and focused through session registry");
     await fs.writeFile(path.join(output,"COMPLETE.txt"),"Desktop smoke checks passed. No provider credentials or personal data used.\n");
   } catch(error) {
     try { await capture("99-failure"); } catch (_) {}
