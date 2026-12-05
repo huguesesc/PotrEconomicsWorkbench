@@ -224,7 +224,7 @@
       if(!t.experiment&&!t.runId&&!t.references?.length)detail.append(el("p","muted","No references declared."));
       if(t.dependencies?.length){
         detail.append(el("h3","","Prerequisites"));
-        for(const id of t.dependencies){const dep=items.find(x=>x.id===id),blocked=summary?.blockedBy?.find(x=>x.id===id);const row=el("div","file-row");add(row,el("span","break",dep?.title||blocked?.title||id),pill(blocked?.status||"done"));if(dep)row.append(button("Inspect",()=>post("inspectTask",{id})));detail.append(row);}
+        for(const id of t.dependencies){const dep=items.find(x=>x.id===id),blocked=summary?.blockedBy?.find(x=>x.id===id);const row=el("div","file-row");add(row,el("span","break",dep?.title||blocked?.title||id),pill(blocked?.status||dep?.status||(summary?"done":"unknown")));if(dep)row.append(button("Inspect",()=>post("inspectTask",{id})));detail.append(row);}
       }
       detail.append(el("h3","","Decision history"));
       const events=el("div","task-history");add(events,el("p","muted","Revision 0 · created "+t.created));

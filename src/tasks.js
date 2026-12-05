@@ -27,13 +27,13 @@ async function read(dir,name){
 }
 function validateStart(record,id){
   if(!record||record.schemaVersion!==1||record.id!==id||record.status!=="proposed"||record.revision!==0||typeof record.created!=="string")throw Error("Invalid task creation record.");
-  text(record.title,"title",160);text(record.goal,"objective",4000);text(record.criteria,"acceptance criteria",2000);provider(record.assignee);dependencies(record.dependencies);refs(record.references);
+  text(record.title,"title",160);text(record.goal,"objective",4000);text(record.criteria,"acceptance criteria",2000);provider(record.assignee);if(!Array.isArray(record.dependencies)||!Array.isArray(record.references))throw Error("Invalid task reference arrays.");dependencies(record.dependencies);refs(record.references);
   if(record.experiment!==null){safeRelative(record.experiment);if(!/\.md$/i.test(record.experiment))throw Error("Invalid experiment reference.");}
   if(record.runId!==null&&!/^run-[0-9TZ]+-[0-9a-f]{12}$/.test(record.runId))throw Error("Invalid run reference.");
 }
 function applyEvent(state,event,revision){
   if(!event||event.schemaVersion!==1||event.id!==state.id||event.revision!==revision||event.previousRevision!==revision-1||typeof event.created!=="string")throw Error("Invalid task event sequence.");
-  text(event.reason,"transition rationale",2000);refs(event.evidence);
+  text(event.reason,"transition rationale",2000);if(!Array.isArray(event.evidence))throw Error("Invalid task evidence array.");refs(event.evidence);
   if(event.kind==="transition"){
     if(event.from!==state.status||!transitions[state.status]?.includes(event.to))throw Error("Invalid task state transition.");
     state.status=event.to;
