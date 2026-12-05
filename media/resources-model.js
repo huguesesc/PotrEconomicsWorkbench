@@ -7,7 +7,7 @@
 })(()=>{
   const collator=new Intl.Collator("en",{numeric:true,sensitivity:"base"});
   const compare=(a,b)=>collator.compare(a,b)||a.localeCompare(b);
-  const tabs=Object.freeze(["files","notes","graph","figures","data","tools"]);
+  const tabs=Object.freeze(["files","notes","graph","figures","data","links","sessions","tools"]);
   function folderOf(id){const i=id.lastIndexOf("/");return i<0?"":id.slice(0,i);}
   function basename(id){return id.slice(id.lastIndexOf("/")+1);}
   function validFolder(id){return typeof id==="string"&&id.length<=4096&&(!id||id.split("/").every(p=>p&&p!=="."&&p!==".."&&!p.startsWith(".")&&!p.includes("\\")&&!p.includes(":")&&!p.includes("\0")));}

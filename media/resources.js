@@ -2,9 +2,10 @@
 (()=>{
   const vscode=acquireVsCodeApi(),M=window.PotrResourceModel,$=id=>document.getElementById(id);
   const main=$("main"),nav=$("tabs");
-  const names={files:"Files",notes:"Notes",graph:"Graph",figures:"Figures",data:"Data",tools:"Tools"};
+  const names={files:"Files",notes:"Notes",graph:"Graph",figures:"Figures",data:"Data",links:"Links",sessions:"Sessions",tools:"Tools"};
   let inventory=null,state=null,stored=vscode.getState(),query="",noteQuery="",figureQuery="",dataQuery="",preview=null,sequence=0,expected=0,summary=null,selectedFigure="",selectedData="";
   let zoom={x:0,y:0,k:1},preferred=null;
+  let activeFile=null,linkTarget="",linkReport=null,linkRequest=0,linkExpected=0,followEditor=true,sessionList=[];
   const post=(type,props={})=>vscode.postMessage({type,...props});
   function el(tag,cls,text){const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=String(text);return node;}
   function add(parent,...children){parent.append(...children);return parent;}
@@ -12,11 +13,13 @@
   function status(text,error=false){$("status").textContent=text;$("status").classList.toggle("error",error);}
   function search(label,value,change){const i=el("input","search");i.type="search";i.placeholder=label;i.setAttribute("aria-label",label);i.value=value;i.addEventListener("input",()=>change(i.value));return i;}
   function persist(){if(state){stored={...state};vscode.setState(stored);}}
-  function changeTab(tab){if(!M.tabs.includes(tab))return;preferred=tab;if(!state)return;state.tab=tab;persist();render();if(tab==="tools")post("summary");}
+  function changeTab(tab){if(!M.tabs.includes(tab))return;preferred=tab;if(!state)return;state.tab=tab;persist();render();if(tab==="tools")post("summary");if(tab==="sessions")post("sessions");if(tab==="links")loadLinks();}
   function selectNote(id,tab){
     state.selectedNote=id;zoom={x:0,y:0,k:1};if(tab)state.tab=tab;persist();render();
   }
   function open(id){post("open",{id});}
+  function inspectLinks(id){linkTarget=id;followEditor=false;linkReport=null;changeTab("links");}
+  function loadLinks(){if(!state||!inventory)return;const id=followEditor?activeFile:linkTarget;if(!id||!inventory.files.some(f=>f.id===id)){linkExpected=++linkRequest;linkReport=null;render();return;}linkExpected=++linkRequest;post("linkedAssets",{id,request:linkExpected});}
   function request(id){
     expected=++sequence;preview=null;status("Reading local preview…");
     post("preview",{id,request:expected});
@@ -32,6 +35,7 @@
     add(content,label,el("small","muted path",file.id));
     const badge=el("span","file-type",kindLabel(file));
     const right=el("div","actions");actions.forEach(a=>right.append(a));
+    const link=button("Links",()=>inspectLinks(file.id),"link-action");link.title="Inspect explicit references";right.append(link);
     return add(r,badge,content,right);
   }
   function section(title,detailText){
@@ -67,7 +71,7 @@
           const actions=[];
           if(/\.(csv|tsv)$/i.test(entry.id))actions.push(button("Preview",()=>{selectedData=entry.id;changeTab("data");request(entry.id);}));
           if(/\.(png|jpe?g|gif|webp)$/i.test(entry.id))actions.push(button("View",()=>{selectedFigure=entry.id;changeTab("figures");request(entry.id);}));
-          if(entry.kind==="note")actions.push(button("Links",()=>selectNote(entry.id,"notes")));
+          if(entry.kind==="note")actions.push(button("Note",()=>selectNote(entry.id,"notes")));
           list.append(row(entry,actions));
         }
       }
@@ -80,7 +84,7 @@
     const node=inventory.graph.nodes.find(n=>n.id===id);
     if(!node)return blank("Select a note to inspect its connections.");
     const s=section(node.title,node.id);s.classList.add("note-details");
-    const controls=el("div","actions");add(controls,button("Open note",()=>open(id),"primary"),button("Local graph",()=>{state.localGraph=true;selectNote(id,"graph");}));
+    const controls=el("div","actions");add(controls,button("Open note",()=>open(id),"primary"),button("Local graph",()=>{state.localGraph=true;selectNote(id,"graph");}),button("Assets",()=>inspectLinks(id)));
     s.append(controls);
     const links=M.backlinks(inventory.graph,id);
     for(const [label,items] of [["Backlinks",links.incoming],["Outgoing links",links.outgoing]]){
@@ -197,6 +201,55 @@
     }
     draw();
   }
+
+  function links(){
+    const id=followEditor?activeFile:linkTarget;
+    const toolbar=el("div","toolbar");
+    const follow=el("label","follow-editor"),check=el("input");check.type="checkbox";check.checked=followEditor;
+    check.addEventListener("change",()=>{followEditor=check.checked;if(!followEditor)linkTarget=activeFile||linkTarget;linkReport=null;render();loadLinks();});
+    add(follow,check,el("span","","Follow active editor"));toolbar.append(follow);main.append(toolbar);
+    const picker=el("select","select");picker.setAttribute("aria-label","Inspect linked asset");
+    const empty=el("option","","Choose indexed file…");empty.value="";picker.append(empty);
+    for(const f of inventory.files.slice(0,5000)){const o=el("option","",f.id);o.value=f.id;picker.append(o);}
+    picker.value=id||"";picker.addEventListener("change",()=>{followEditor=false;linkTarget=picker.value;linkReport=null;render();loadLinks();});main.append(picker);
+    if(!id){main.append(blank("Open an indexed file or choose an asset above."));return;}
+    const file=inventory.files.find(f=>f.id===id);
+    if(!file){main.append(blank("This asset is not indexed."));return;}
+    const header=section(file.name,file.id);header.classList.add("asset-header");
+    const actions=el("div","actions");add(actions,button("Open",()=>open(id)),button("Copy link to note",()=>post("copyLink",{id}),"primary"));header.append(actions);main.append(header);
+    if(linkReport?.file.id!==id){main.append(blank("Loading saved references…"));return;}
+    for(const [label,items] of [["Referenced by",linkReport.incoming],["References",linkReport.outgoing]]){
+      const s=section(label+" ("+items.length+")");
+      if(!items.length)s.append(el("p","muted","None in the indexed saved notes."));
+      for(const f of items.slice(0,100)){const r=row(f);r.dataset.link=f.id;s.append(r);}
+      if(items.length>100)s.append(el("p","notice","Showing 100 of "+items.length+"."));
+      main.append(s);
+    }
+    if(linkReport.unresolved.length){
+      const s=section("Unresolved references");
+      for(const r of linkReport.unresolved.slice(0,50))s.append(el("p","notice",r.target+" · "+r.reason));
+      main.append(s);
+    }
+    main.append(el("p","muted",linkReport.notice));
+    if(inventory.assetLinks?.truncated)main.append(el("p","notice","Asset link index reached its bound."));
+  }
+  function sessions(){
+    const s=section("Execution sessions","Switch between actual integrated terminals; no provider messages are sent.");
+    const controls=el("div","toolbar");
+    add(controls,button("R / Python console",()=>post("console"),"primary"),button("+ Agent",()=>post("agent")),button("+ Shell",()=>post("shell")),button("Refresh",()=>post("sessions")));s.append(controls);main.append(s);
+    for(const [scope,label] of [["project","Project terminals"],["unknown","Other / unknown launch directory"]]){
+      const matches=sessionList.filter(t=>t.scope===scope),box=section(label+" ("+matches.length+")");
+      for(const t of matches){
+        const r=el("div","file-row session-row");r.dataset.session=t.id;
+        const info=el("div","file-content");add(info,el("strong","",t.name),el("small","muted",[(t.provider?"Launched as "+t.provider:"Provider not recorded"),t.active?"active terminal":"",scope==="unknown"?"cwd not verified":""].filter(Boolean).join(" · ")));
+        add(r,info,button("Focus",()=>post("focusSession",{id:t.id})));box.append(r);
+      }
+      if(!matches.length)box.append(el("p","muted","No open terminals in this category."));
+      main.append(box);
+    }
+    main.append(el("p","muted","Launch directory is not the current shell directory. Native terminal restoration is managed by the host. A terminal's presence does not establish that an AI provider is running or authenticated."));
+  }
+
   function tools(){
     const s=section("Research workspace","Open the larger lab only when you need it.");
     const grid=el("div","metrics"),counts=inventory.counts;
@@ -211,7 +264,7 @@
     tabs();main.replaceChildren();
     if(!inventory||!state){main.append(blank("Open or choose a trusted local project."));return;}
     $("project").textContent=inventory.name;
-    switch(state.tab){case "notes":notes();break;case "graph":graph();break;case "figures":figureTab();break;case "data":dataTab();break;case "tools":tools();break;default:browse();}
+    switch(state.tab){case "notes":notes();break;case "graph":graph();break;case "figures":figureTab();break;case "data":dataTab();break;case "links":links();break;case "sessions":sessions();break;case "tools":tools();break;default:browse();}
   }
   $("choose").addEventListener("click",()=>post("choose"));
   $("refresh").addEventListener("click",()=>post("refresh"));
@@ -219,19 +272,22 @@
     const m=e.data;if(!m||typeof m.type!=="string")return;
     if(m.type==="busy")status("Indexing project…");
     else if(m.type==="error")status(m.message,true);
+    else if(m.type==="notice")status(m.message);
     else if(m.type==="reset"||m.type==="noProject"){
-      inventory=null;state=null;preview=null;summary=null;expected=++sequence;preferred=null;$("project").textContent="Choose a project";status("Choose an open project.");render();
+      inventory=null;state=null;preview=null;summary=null;expected=++sequence;preferred=null;activeFile=null;linkTarget="";linkReport=null;linkExpected=++linkRequest;sessionList=[];followEditor=true;$("project").textContent="Choose a project";status("Choose an open project.");render();
     }else if(m.type==="state"){
       const changed=state?.rootKey!==m.rootKey;
       inventory=m.inventory;state=M.restoreState(state||stored,m.rootKey,inventory.files);
-      if(changed){query=noteQuery=figureQuery=dataQuery="";preview=null;summary=null;selectedFigure=selectedData="";expected=++sequence;zoom={x:0,y:0,k:1};}
+      if(changed){activeFile=null;linkTarget="";linkReport=null;linkExpected=++linkRequest;sessionList=[];followEditor=true;query=noteQuery=figureQuery=dataQuery="";preview=null;summary=null;selectedFigure=selectedData="";expected=++sequence;zoom={x:0,y:0,k:1};}
       if(M.tabs.includes(m.preferredTab))state.tab=m.preferredTab;
       else if(preferred&&M.tabs.includes(preferred))state.tab=preferred;
       preferred=null;persist();render();status(inventory.files.length+" files · "+inventory.graph.nodes.length+" notes"+(inventory.truncated?" · bounded index":""));
-      if(state.tab==="tools")post("summary");
+      if(state.tab==="tools")post("summary");if(state.tab==="links")loadLinks();if(state.tab==="sessions")post("sessions");
     }else if(m.type==="selectTab")changeTab(m.tab);
     else if(m.type==="preview"&&m.request===expected){preview={kind:m.kind,preview:m.preview};render();status("Local preview ready");}
     else if(m.type==="summary"){summary=m.summary;if(state?.tab==="tools")render();}
+    else if(m.type==="context"){const changed=activeFile!==m.activeFile;activeFile=m.activeFile;sessionList=m.sessions||[];if(state?.tab==="sessions")render();if(state?.tab==="links"&&followEditor&&changed){linkReport=null;render();loadLinks();}}
+    else if(m.type==="linkedAssets"&&m.request===linkExpected){linkReport=m.result;if(state?.tab==="links")render();}
   });
   if(document.documentElement.dataset.potrTest==="true")window.addEventListener("potrGuiTestResult",e=>post("potrGuiTestResult",{result:e.detail}));
   render();post("ready");

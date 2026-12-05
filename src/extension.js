@@ -7,6 +7,8 @@ const host=require("./host");
 const dashboard=require("./dashboard");
 const {ResourceProvider}=require("./resources");
 const {createLayoutController}=require("./layout");
+const {createSessionRegistry}=require("./sessions");
+const sessions=createSessionRegistry(vscode.window);
 
 const actions = [
   ["potr.openFourPane","Open Four-pane Research Workspace","layout"],
@@ -113,6 +115,7 @@ async function launchAgent(requested) {
   // A fixed command only, with a cwd passed as a separate URI.
   // Never run a command from a project file, prompt or model response.
   const terminal = vscode.window.createTerminal({name:"Potr: " + agent.label,cwd:root});
+  sessions.register(terminal,agent.id);
   terminal.show();
   terminal.sendText(agent.command,true);
 }
@@ -126,7 +129,7 @@ async function newNote(requested){
   await openNote(vscode.Uri.file(await createNote(root.fsPath,slug)));
 }
 function activate(context) {
-  const resources=new ResourceProvider(context),layout=createLayoutController(vscode.commands,vscode.env.appName);
+  const resources=new ResourceProvider(context,sessions),layout=createLayoutController(vscode.commands,vscode.env.appName);
   context.subscriptions.push(resources,vscode.window.registerWebviewViewProvider('potr.resources',resources,{webviewOptions:{retainContextWhenHidden:true}}));
   async function showResources(tab,full=false,requested){
     const root=await pickFolder(requested?.scheme==='file'?requested:resources.root);
@@ -143,12 +146,14 @@ function activate(context) {
     "potr.focusFiles":async()=>showResources("files"),
     "potr.focusGraph":async()=>showResources("graph"),
     "potr.focusFigures":async()=>showResources("figures"),
+    "potr.focusLinks":async()=>showResources("links"),
+    "potr.focusSessions":async()=>showResources("sessions"),
     "potr.showNativePlots":async()=>{guardLocal();return layout.apply("plots");},
     "potr.restoreNativeLayout":async()=>{guardLocal();return layout.apply("restore");},
     "potr.chooseResourceProject":async()=>{const root=await pickFolder();if(root){resources.setRoot(root);await resources.refresh();}},
     "potr.openDashboard":async requested=>{const root=await pickFolder(requested);if(root)return dashboard.openDashboard(context,root);},
     "potr.newNote":newNote,
-    "potr.newTerminal":async requested=>{const root=await pickFolder(requested);if(root)host.terminal(root.fsPath);},
+    "potr.newTerminal":async requested=>{const root=await pickFolder(requested);if(root)sessions.register(host.terminal(root.fsPath),"shell");},
     "potr.runSelection":async()=>{const editor=vscode.window.activeTextEditor;const root=await pickFolder(editor&&vscode.workspace.getWorkspaceFolder(editor.document.uri)?.uri);if(root)await host.runNative(root.fsPath);},
     "potr.openConsole":()=>{guardLocal();return host.focus("console");},
     "potr.openPlots":async()=>{guardLocal();return host.focus("plots");},

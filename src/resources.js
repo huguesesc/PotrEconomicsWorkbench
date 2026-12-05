@@ -4,6 +4,8 @@ const {scanWorkspace,resolveFile,previewTable,previewFigure}=require("./workspac
 const {listRuns}=require("./runner"),{listTasks}=require("./tasks");
 const {listExperiments}=require("./research");
 const {tabs}=require("../media/resources-model");
+const {linkedAssets,markdownLink}=require("./asset-links");
+const path=require("node:path");
 function localRoot(uri){
   if(vscode.env.remoteName||!vscode.workspace.isTrusted)throw Error("Potr requires a trusted local workspace.");
   if(!uri||uri.scheme!=="file"||!(vscode.workspace.workspaceFolders||[]).some(f=>f.uri.fsPath===uri.fsPath))throw Error("Select an open local project folder.");
@@ -28,19 +30,29 @@ function html(webview,context){
   ].join("");
 }
 class ResourceProvider{
-  constructor(context){
+  constructor(context,sessions){
+    this.sessions=sessions;
     this.context=context;this.root=null;this.view=null;this.inventory=null;this.epoch=0;this.job=null;this.dirty=true;this.timer=null;this.listeners=[];this.watchers=[];this.tab=null;
     this.listeners.push(vscode.workspace.onDidChangeWorkspaceFolders(()=>{
       if(this.root&&!(vscode.workspace.workspaceFolders||[]).some(f=>f.uri.fsPath===this.root.fsPath)){
         this.root=null;this.epoch++;this.inventory=null;this.job=null;this.clearWatchers();this.send({type:"reset"});
       }
     }));
+    const notify=()=>{if(this.view?.visible&&this.root)void this.publishContext();};
+    this.listeners.push(vscode.window.onDidChangeActiveTextEditor(notify),vscode.window.onDidOpenTerminal(notify),vscode.window.onDidCloseTerminal(notify),vscode.window.onDidChangeActiveTerminal(notify));
     const related=uri=>this.root&&vscode.workspace.getWorkspaceFolder(uri)?.uri.fsPath===this.root.fsPath;
     this.listeners.push(vscode.workspace.onDidSaveTextDocument(d=>{if(related(d.uri))this.invalidate();}));
     this.listeners.push(vscode.workspace.onDidCreateFiles(e=>{if(e.files.some(related))this.invalidate();}));
     this.listeners.push(vscode.workspace.onDidDeleteFiles(e=>{if(e.files.some(related))this.invalidate();}));
     this.listeners.push(vscode.workspace.onDidRenameFiles(e=>{if(e.files.some(f=>related(f.oldUri)||related(f.newUri)))this.invalidate();}));
   }
+  activeFile(){
+    const uri=vscode.window.activeTextEditor?.document.uri;
+    if(!this.root||uri?.scheme!=="file"||vscode.workspace.getWorkspaceFolder(uri)?.uri.fsPath!==this.root.fsPath)return null;
+    const id=path.relative(this.root.fsPath,uri.fsPath).split(path.sep).join("/");
+    return this.inventory?.files.some(f=>f.id===id)?id:null;
+  }
+  async publishContext(){if(!this.root)return;await this.send({type:"context",activeFile:this.activeFile(),sessions:this.sessions.list(this.root.fsPath)});}
   clearWatchers(){for(const w of this.watchers)w.dispose();this.watchers=[];}
   setRoot(uri){
     uri=localRoot(uri);
@@ -71,6 +83,7 @@ class ResourceProvider{
         this.inventory=inventory;
         await this.send({type:"state",inventory,rootKey,preferredTab:this.tab});
         this.tab=null;
+        await this.publishContext();
       }catch(e){if(this.epoch===epoch)await this.send({type:"error",message:e.message});}
     })();
     this.job=job;
@@ -123,6 +136,23 @@ class ResourceProvider{
           else if(/\.(png|jpe?g|gif|webp)$/i.test(id)){preview=await previewFigure(root,id);kind="figure";}
           else throw Error("Use the native editor for this file type.");
           if(valid())await this.send({type:"preview",kind,preview,request});
+        }else if(m.type==="linkedAssets"){
+          const id=this.indexed(m.id),request=m.request;
+          if(!Number.isSafeInteger(request)||request<1)throw Error("Invalid link request.");
+          const result=linkedAssets(this.inventory,id);
+          if(valid())await this.send({type:"linkedAssets",result,request});
+        }else if(m.type==="copyLink"){
+          const target=this.indexed(m.id);
+          const notes=this.inventory.files.filter(f=>f.kind==="note"&&f.id!==target);
+          const picked=await vscode.window.showQuickPick(notes.map(f=>({label:f.name,description:f.id,id:f.id})),{placeHolder:"Choose the note where you will paste the relative Markdown link"});
+          if(!picked||!valid())return;
+          await resolveFile(root,this.indexed(picked.id));await resolveFile(root,target);
+          if(valid()){await vscode.env.clipboard.writeText(markdownLink(picked.id,target));await this.send({type:"notice",message:"Relative Markdown link copied; paste it into "+picked.id});}
+        }else if(m.type==="sessions"){
+          if(valid())await this.publishContext();
+        }else if(m.type==="focusSession"){
+          if(typeof m.id!=="string")throw Error("Invalid terminal ID.");
+          if(valid())this.sessions.focus(root,m.id);
         }else if(m.type==="summary"){
           const inv=this.inventory;if(!inv)throw Error("Refresh the workspace first.");
           const [tasks,runs,experiments]=await Promise.all([listTasks(root),listRuns(root),listExperiments(root,inv)]);
