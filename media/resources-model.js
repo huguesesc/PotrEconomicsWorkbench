@@ -77,7 +77,8 @@
   }
   function restoreState(saved,rootKey,files){
     const s=saved&&saved.rootKey===rootKey?saved:{};
-    return {rootKey,tab:tabs.includes(s.tab)?s.tab:"files",folder:normalizeFolder(files,s.folder||""),selectedNote:typeof s.selectedNote==="string"&&files.some(f=>f.id===s.selectedNote&&f.kind==="note")?s.selectedNote:"",localGraph:s.localGraph===true};
+    const selectedNote=typeof s.selectedNote==="string"&&files.some(f=>f.id===s.selectedNote&&f.kind==="note")?s.selectedNote:"";
+    return {rootKey,tab:tabs.includes(s.tab)?s.tab:"files",folder:normalizeFolder(files,s.folder||""),selectedNote,localGraph:!!selectedNote&&s.localGraph===true};
   }
   return {tabs,folderOf,basename,validFolder,normalizeFolder,browse,backlinks,graphSlice,layout,restoreState};
 });

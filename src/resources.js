@@ -100,6 +100,7 @@ class ResourceProvider{
     disposables.push(view.webview.onDidReceiveMessage(async m=>{
       if(!m||typeof m.type!=="string"||this.view!==view)return;
       if(testing&&m.type==="potrGuiTestResult")return;
+      const messageEpoch=this.epoch;
       try{
         if(m.type==="choose"){await vscode.commands.executeCommand("potr.chooseResourceProject");return;}
         if(m.type==="ready"||m.type==="refresh"){await this.refresh();return;}
@@ -127,7 +128,7 @@ class ResourceProvider{
           const [tasks,runs,experiments]=await Promise.all([listTasks(root),listRuns(root),listExperiments(root,inv)]);
           if(valid())await this.send({type:"summary",summary:{tasks:tasks.items.length,runs:runs.items.length,experiments:experiments.items.length,warnings:[...tasks.warnings,...runs.warnings,...experiments.warnings].slice(0,5)}});
         }
-      }catch(e){if(this.view===view)await this.send({type:"error",message:e.message});}
+      }catch(e){if(this.view===view&&this.epoch===messageEpoch)await this.send({type:"error",message:e.message});}
     }));
     disposables.push(view.onDidChangeVisibility(()=>{if(view.visible&&this.view===view)void this.refresh();}));
     disposables.push(view.onDidDispose(()=>{disposables.forEach(d=>d.dispose());if(this.view===view)this.view=null;}));
