@@ -1,0 +1,142 @@
+"use strict";
+const vscode=require("vscode"),crypto=require("node:crypto");
+const {scanWorkspace,resolveFile,previewTable,previewFigure}=require("./workspace");
+const {listRuns}=require("./runner"),{listTasks}=require("./tasks");
+const {listExperiments}=require("./research");
+const {tabs}=require("../media/resources-model");
+function localRoot(uri){
+  if(vscode.env.remoteName||!vscode.workspace.isTrusted)throw Error("Potr requires a trusted local workspace.");
+  if(!uri||uri.scheme!=="file"||!(vscode.workspace.workspaceFolders||[]).some(f=>f.uri.fsPath===uri.fsPath))throw Error("Select an open local project folder.");
+  return uri;
+}
+function html(webview,context){
+  const testing=context.extensionMode===vscode.ExtensionMode.Test;
+  const nonce=crypto.randomBytes(24).toString("hex");
+  const asset=(...parts)=>webview.asWebviewUri(vscode.Uri.joinPath(context.extensionUri,...parts));
+  const csp=["default-src 'none'","img-src data:","style-src "+webview.cspSource,"script-src 'nonce-"+nonce+"'"].join("; ");
+  return [
+    "<!doctype html><html lang='en'"+(testing?" data-potr-test='true'":"")+"><head><meta charset='utf-8'>",
+    "<meta name='viewport' content='width=device-width,initial-scale=1'>",
+    '<meta http-equiv="Content-Security-Policy" content="'+csp+'">',
+    '<link rel="stylesheet" href="'+asset("media","resources.css")+'"><title>Potr Resources</title></head>',
+    '<body><header><div class="brand"><strong>Potr</strong><span id="project">Choose a project</span></div><div class="header-actions"><button id="choose" type="button" title="Choose project">Project</button><button id="refresh" type="button" title="Refresh project files">Refresh</button></div></header>',
+    '<nav id="tabs" aria-label="Resources"></nav><main id="main"><p class="empty">Reading the project inventory…</p></main><footer><span id="status" role="status">Local research workspace</span></footer>',
+    '<script nonce="'+nonce+'" src="'+asset("media","resources-model.js")+'"></script>',
+    '<script nonce="'+nonce+'" src="'+asset("media","resources.js")+'"></script>',
+    testing?'<script nonce="'+nonce+'" src="'+asset("test","gui-driver.js")+'"></script>':"",
+    '</body></html>'
+  ].join("");
+}
+class ResourceProvider{
+  constructor(context){
+    this.context=context;this.root=null;this.view=null;this.inventory=null;this.epoch=0;this.job=null;this.dirty=true;this.timer=null;this.listeners=[];this.watchers=[];this.tab=null;
+    this.listeners.push(vscode.workspace.onDidChangeWorkspaceFolders(()=>{
+      if(this.root&&!(vscode.workspace.workspaceFolders||[]).some(f=>f.uri.fsPath===this.root.fsPath)){
+        this.root=null;this.epoch++;this.inventory=null;this.job=null;this.clearWatchers();this.send({type:"reset"});
+      }
+    }));
+    const related=uri=>this.root&&vscode.workspace.getWorkspaceFolder(uri)?.uri.fsPath===this.root.fsPath;
+    this.listeners.push(vscode.workspace.onDidSaveTextDocument(d=>{if(related(d.uri))this.invalidate();}));
+    this.listeners.push(vscode.workspace.onDidCreateFiles(e=>{if(e.files.some(related))this.invalidate();}));
+    this.listeners.push(vscode.workspace.onDidDeleteFiles(e=>{if(e.files.some(related))this.invalidate();}));
+    this.listeners.push(vscode.workspace.onDidRenameFiles(e=>{if(e.files.some(f=>related(f.oldUri)||related(f.newUri)))this.invalidate();}));
+  }
+  clearWatchers(){for(const w of this.watchers)w.dispose();this.watchers=[];}
+  setRoot(uri){
+    uri=localRoot(uri);
+    if(this.root?.fsPath===uri.fsPath)return;
+    this.root=uri;this.epoch++;this.inventory=null;this.job=null;this.dirty=true;this.clearWatchers();
+    this.send({type:"reset"});
+    // Watch common research outputs and Markdown notes, not an unrestricted whole filesystem.
+    for(const pattern of ["notes/**/*.md","outputs/**/*"]){
+      const w=vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(uri,pattern));
+      this.watchers.push(w,w.onDidCreate(()=>this.invalidate()),w.onDidChange(()=>this.invalidate()),w.onDidDelete(()=>this.invalidate()));
+    }
+    if(this.view?.visible)void this.refresh();
+  }
+  send(message){return this.view?.webview.postMessage(message);}
+  invalidate(){
+    this.dirty=true;clearTimeout(this.timer);
+    this.timer=setTimeout(()=>{if(this.view?.visible)void this.refresh();},650);
+  }
+  async refresh(){
+    if(!this.root){await this.send({type:"noProject"});return;}
+    if(this.job){this.dirty=true;return this.job;}
+    const uri=this.root,epoch=this.epoch,rootKey=crypto.createHash("sha256").update(uri.toString()).digest("hex").slice(0,24);
+    const job=(async()=>{
+      this.dirty=false;await this.send({type:"busy"});
+      try{
+        localRoot(uri);const inventory=await scanWorkspace(uri.fsPath);
+        if(this.epoch!==epoch||this.root!==uri)return;
+        this.inventory=inventory;
+        await this.send({type:"state",inventory,rootKey,preferredTab:this.tab});
+        this.tab=null;
+      }catch(e){if(this.epoch===epoch)await this.send({type:"error",message:e.message});}
+    })();
+    this.job=job;
+    try{await job;}finally{
+      if(this.job===job){this.job=null;if(this.dirty&&this.view?.visible){clearTimeout(this.timer);this.timer=setTimeout(()=>void this.refresh(),650);}}
+    }
+  }
+  selectTab(tab){
+    if(!tabs.includes(tab))throw Error("Unknown resource tab.");
+    this.tab=tab;if(this.view?.visible){this.send({type:"selectTab",tab});}
+  }
+  indexed(id){
+    if(typeof id!=="string"||!this.inventory?.files.some(f=>f.id===id))throw Error("File is outside the current indexed project; refresh first.");
+    return id;
+  }
+  async resolveWebviewView(view){
+    this.view=view;
+    if(!this.root){
+      const folders=vscode.workspace.workspaceFolders||[];
+      if(folders.length===1&&folders[0].uri.scheme==="file"&&vscode.workspace.isTrusted&&!vscode.env.remoteName)this.setRoot(folders[0].uri);
+    }
+    const testing=this.context.extensionMode===vscode.ExtensionMode.Test;
+    const roots=[vscode.Uri.joinPath(this.context.extensionUri,"media")];
+    if(testing)roots.push(vscode.Uri.joinPath(this.context.extensionUri,"test"));
+    view.webview.options={enableScripts:true,localResourceRoots:roots};
+    const disposables=[];
+    disposables.push(view.webview.onDidReceiveMessage(async m=>{
+      if(!m||typeof m.type!=="string"||this.view!==view)return;
+      if(testing&&m.type==="potrGuiTestResult")return;
+      try{
+        if(m.type==="choose"){await vscode.commands.executeCommand("potr.chooseResourceProject");return;}
+        if(m.type==="ready"||m.type==="refresh"){await this.refresh();return;}
+        const uri=localRoot(this.root),root=uri.fsPath,epoch=this.epoch;
+        const valid=()=>this.view===view&&this.epoch===epoch;
+        const commands={newNote:"potr.newNote",newExperiment:"potr.newExperiment",agent:"potr.launchAgent",shell:"potr.newTerminal",dashboard:"potr.openDashboard",livePlots:"potr.showNativePlots",variables:"potr.openVariables",console:"potr.openConsole",restore:"potr.restoreNativeLayout",explorer:"workbench.view.explorer",runSelection:"potr.runSelection"};
+        if(Object.hasOwn(commands,m.type)){
+          await vscode.commands.executeCommand(commands[m.type],uri);
+          if(["newNote","newExperiment"].includes(m.type)&&valid())this.invalidate();
+          return;
+        }
+        if(m.type==="open"){
+          const file=await resolveFile(root,this.indexed(m.id));
+          if(valid())await vscode.commands.executeCommand("vscode.open",vscode.Uri.file(file));
+        }else if(m.type==="preview"){
+          const id=this.indexed(m.id),request=m.request;
+          if(!Number.isSafeInteger(request)||request<1)throw Error("Invalid preview request.");
+          let preview,kind;
+          if(/\.(csv|tsv)$/i.test(id)){preview=await previewTable(root,id);kind="table";}
+          else if(/\.(png|jpe?g|gif|webp)$/i.test(id)){preview=await previewFigure(root,id);kind="figure";}
+          else throw Error("Use the native editor for this file type.");
+          if(valid())await this.send({type:"preview",kind,preview,request});
+        }else if(m.type==="summary"){
+          const inv=this.inventory;if(!inv)throw Error("Refresh the workspace first.");
+          const [tasks,runs,experiments]=await Promise.all([listTasks(root),listRuns(root),listExperiments(root,inv)]);
+          if(valid())await this.send({type:"summary",summary:{tasks:tasks.items.length,runs:runs.items.length,experiments:experiments.items.length,warnings:[...tasks.warnings,...runs.warnings,...experiments.warnings].slice(0,5)}});
+        }
+      }catch(e){if(this.view===view)await this.send({type:"error",message:e.message});}
+    }));
+    disposables.push(view.onDidChangeVisibility(()=>{if(view.visible&&this.view===view)void this.refresh();}));
+    disposables.push(view.onDidDispose(()=>{disposables.forEach(d=>d.dispose());if(this.view===view)this.view=null;}));
+    view.webview.html=html(view.webview,this.context);
+  }
+  dispose(){
+    clearTimeout(this.timer);this.epoch++;this.clearWatchers();
+    for(const listener of this.listeners)listener.dispose();
+    this.view=null;
+  }
+}
+module.exports={ResourceProvider};
