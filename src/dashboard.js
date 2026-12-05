@@ -1,7 +1,7 @@
 "use strict";
 const vscode=require("vscode"),crypto=require("node:crypto");
 const {scanWorkspace,resolveFile,previewTable,previewFigure}=require("./workspace"),host=require("./host");
-const {createLab}=require("./lab-host");
+const {createLab}=require("./lab-host"),{createOperations}=require("./operations-host");
 let current;
 function html(webview,extensionUri,testing=false){
   const nonce=crypto.randomBytes(24).toString("hex");
@@ -48,15 +48,16 @@ async function openDashboard(context,rootUri){
       await send({type:"busy"});
       state.inventory=await scanWorkspace(root);
       const features=await host.availability();
-      const labState=await lab.load(state.inventory);
-      await send({type:"state",inventory:state.inventory,features,terminals:terminals(),host:vscode.env.appName,lab:labState});
+      const [labState,operations]=await Promise.all([lab.load(state.inventory),ops.load()]);
+      await send({type:"state",inventory:state.inventory,features,terminals:terminals(),host:vscode.env.appName,lab:labState,operations});
     })().catch(error=>send({type:"error",message:error.message})).finally(()=>{pending=null;});
     return pending;
   }
   function indexed(id){if(typeof id!=="string"||!state.inventory?.files.some(f=>f.id===id))throw Error("Refresh the project index before opening that file.");return id;}
-  const lab=createLab({root,send,refresh,inventory:()=>state.inventory,indexed});
+  const lab=createLab({root,send,refresh,inventory:()=>state.inventory,indexed,onChange:()=>ops.publish()});
+  const ops=createOperations({root,send,refresh,inventory:()=>state.inventory,indexed,labSnapshot:lab.snapshot});
   const handlers={
-    ...lab.handlers,
+    ...lab.handlers,...ops.handlers,
     ready:refresh,refresh,
     async open(m){const file=await resolveFile(root,indexed(m.id));await vscode.commands.executeCommand("vscode.open",vscode.Uri.file(file));},
     async table(m){await send({type:"table",preview:await previewTable(root,indexed(m.id))});},

@@ -1,6 +1,6 @@
 # Potr Economics Workbench
 
-**Version 0.3.0 — research laboratory and literature workspace (development preview).**
+**Version 0.4.0 — research operations and portable CLI (development preview).**
 
 Potr is an independent Positron-compatible extension for local-first economics and empirical research. Open a workspace, then select **Potr Economics → Open Research Workbench** or use `Ctrl+Alt+P` (`Cmd+Alt+P` on macOS).
 
@@ -21,6 +21,15 @@ Potr is an independent Positron-compatible extension for local-first economics a
 - **Environment & publishing:** inspect lockfiles, explicitly probe installed R/Python/Quarto/LaTeX/Git/uv commands, and render selected Quarto or LaTeX manuscripts through tracked runs. No automatic dependency installation or publication.
 - **Handoffs:** generate portable Markdown records that link an experiment/run to a user-provided objective, evidence boundaries, independent review and human decision. No automatic provider submission.
 - **Focus view:** hide the host sidebars/panel to give the dashboard room; use native Explorer/console/terminal controls to restore those panels.
+
+## Research operations (v0.4)
+
+- **Tasks & review:** record objectives, acceptance criteria, a planned human/AI assignee, prerequisites, local evidence paths, experiment/run links and revisioned review decisions. The board distinguishes proposed, ready, in-progress, blocked, review, done and cancelled. It does not infer a provider's activity or send prompts.
+- **Verify declared inputs:** rehash current files against a run's stored SHA-256 values and report unchanged, changed, missing and unreadable files. Matching hashes do not establish full reproducibility or scientific validity.
+- **Shared run lock:** a filesystem-exclusive lock prevents simultaneous tracked runs by separate Potr v0.4 processes in the same project. An interrupted or crashed controller may leave a lock; inspect before any manual recovery. It does not cover native IDE consoles, legacy Potr or other programs.
+- **Portable command line:** from the cloned repository run `node src/cli.js --help` or `npm run cli -- --help`. The CLI uses the same local files and ledgers as the extension, without requiring Positron.
+
+See [Research operations](docs/RESEARCH_OPERATIONS.md) for examples and the trust/recovery model.
 
 ## Try it
 

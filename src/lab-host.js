@@ -1,7 +1,7 @@
 "use strict";
 const vscode=require("vscode"),path=require("node:path");
 const research=require("./research"),runner=require("./runner"),library=require("./library"),{resolveFile}=require("./workspace");
-function createLab({root,send,refresh,inventory,indexed}){
+function createLab({root,send,refresh,inventory,indexed,onChange}){
   let snapshot={experiments:[],runs:[],dependencies:[],warnings:[]},zotero=null,bib=null,consented=false;
   async function load(inv){
     const warnings=[];
@@ -14,7 +14,7 @@ function createLab({root,send,refresh,inventory,indexed}){
     snapshot={experiments:ex.items,runs:rr.items,dependencies:deps,warnings:[...warnings,...ex.warnings,...rr.warnings].slice(0,16)};
     return snapshot;
   }
-  async function publishState(){const inv=inventory();if(inv)await send({type:"lab",lab:await load(inv)});}
+  async function publishState(){const inv=inventory();if(inv)await send({type:"lab",lab:await load(inv)});if(onChange)await onChange();}
   async function open(file){return vscode.commands.executeCommand("vscode.open",vscode.Uri.file(file));}
   function selectedExperiment(id){
     if(id===null||id===undefined||id==="")return null;
@@ -44,7 +44,7 @@ function createLab({root,send,refresh,inventory,indexed}){
       if(confirmation!=="Start tracked run")return;
       await send({type:"notice",message:"Preparing tracked run: hashing selected inputs and checking interpreter…"});
       const result=await runner.startRun(root,{script,experiment,inputs:ids},{onFinish:async finish=>{
-        await send({type:"notice",message:"Run "+finish.id+" · "+finish.status+(finish.persisted?"":" · finish record could not be saved")});
+        await send({type:"notice",message:"Run "+finish.id+" · "+finish.status+(finish.persisted?"":" · finish record could not be saved")+(finish.lockReleased?"":" · lock release failed; inspect before retrying")});
         await refresh();await publishState();
       }});
       await send({type:"notice",message:"Tracked run started: "+result.id});
@@ -106,6 +106,6 @@ function createLab({root,send,refresh,inventory,indexed}){
     },
     async probeEnvironment(){await send({type:"notice",message:"Checking installed command-line tools…"});await send({type:"environment",versions:await runner.toolVersions(root)});}
   };
-  return {load,handlers};
+  return {load,handlers,snapshot:()=>snapshot};
 }
 module.exports={createLab};

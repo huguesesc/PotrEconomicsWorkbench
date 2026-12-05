@@ -79,6 +79,6 @@ function createOperations({root,send,refresh,inventory,indexed,labSnapshot}){
       await send({type:"notice",message:verification.allMatch?"All declared input hashes match. Scientific validity is not established.":"Declared input drift or unavailable files detected."});
     }
   };
-  return {load,handlers};
+  return {load,publish,handlers};
 }
 module.exports={createOperations};
