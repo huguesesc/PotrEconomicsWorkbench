@@ -29,7 +29,8 @@
 - [x] Experiment note inventory, estimate table comparison and structured human-review handoffs.
 - [x] Read-only loopback Zotero metadata browsing, BibTeX import/preview and citation-key copying.
 - [x] Explicit runtime version and dependency-file inspection; manuscript rendering commands.
-- [ ] Validate new desktop interactions and real Zotero desktop connection.
+- [x] v0.3 Linux graphical smoke passed, including library, lab and native R ([run 47374865626](https://github.com/huguesesc/PotrEconomicsWorkbench/actions/runs/47374865626)).
+- [ ] Real Zotero desktop connection and actual Quarto/LaTeX render jobs.
 
 ## M2b — Knowledge and literature
 - Extend built-in wikilink graph to full vault semantics, aliases, Markdown links, tags and larger indexes; optional Foam interoperability.
@@ -41,7 +42,13 @@
 - Econometric diagnostic and robustness templates; no invented numerical results.
 - Quarto/LaTeX publishing and replication checks.
 
-## M4 — Agent interoperability
+## M4a — Research operations and portable CLI (v0.4)
+- [x] Persistent task/review ledger, prerequisites, assignees and user-controlled state transitions.
+- [x] Declared run input verification and cross-process project lock.
+- [x] Shared headless CLI and IDE controls; no provider credentials or automatic model calls.
+- [ ] Validate new cross-platform and desktop tests.
+
+## M4b — Agent interoperability
 - Prototype supported ACP and native provider adapters, sessions, cancellation and permission prompts.
 - Structured handoffs, human-reviewed parallel research and separate Git worktrees.
 - Explicit authorization, rate and budget controls; no provider credentials in project files.

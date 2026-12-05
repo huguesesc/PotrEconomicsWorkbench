@@ -1,0 +1,88 @@
+#!/usr/bin/env node
+"use strict";
+const path=require("node:path"),fs=require("node:fs/promises"),{parseArgs}=require("node:util");
+const {scanWorkspace}=require("./workspace"),{initializeProject,createExperiment}=require("./project");
+const research=require("./research"),runner=require("./runner"),tasks=require("./tasks"),{verifyRun}=require("./audit");
+const string={type:"string"},boolean={type:"boolean"},multi={type:"string",multiple:true};
+const common={root:string};
+const spec={
+  init:{parent:string,name:string},
+  status:common,graph:common,doctor:common,lock:common,runs:common,tasks:common,
+  "experiment-create":{...common,name:string},
+  run:{...common,script:string,input:multi,experiment:string,yes:boolean},
+  "verify-run":{...common,id:string},
+  "task-create":{...common,title:string,goal:string,criteria:string,assignee:string,dependency:multi,reference:multi,experiment:string,run:string},
+  "task-inspect":{...common,id:string},
+  "task-transition":{...common,id:string,revision:string,to:string,reason:string,evidence:multi},
+  "task-assign":{...common,id:string,revision:string,to:string,reason:string},
+  "task-brief":{...common,id:string}
+};
+const HELP=[
+  "Potr research operations — local command line",
+  "Usage: node src/cli.js COMMAND [--root PROJECT] [options]",
+  "",
+  "  init --parent DIR --name SLUG        create a new project",
+  "  status | graph | doctor | lock      project inventory, graph, tools or lock",
+  "  experiment-create --name SLUG        create experiment note",
+  "  run --script FILE [--input FILE ...] [--experiment NOTE] --yes",
+  "  runs | verify-run --id RUN           list records or check declared input hashes",
+  "  tasks | task-inspect --id TASK",
+  "  task-create --title TITLE --goal GOAL --criteria CRITERIA [--assignee PROVIDER]",
+  "              [--dependency TASK ...] [--reference FILE ...] [--experiment NOTE] [--run RUN]",
+  "  task-transition --id TASK --revision N --to STATE --reason TEXT [--evidence FILE ...]",
+  "  task-assign --id TASK --revision N --to PROVIDER --reason TEXT",
+  "  task-brief --id TASK                  output a Markdown brief, never send it",
+  "",
+  "Paths inside projects use forward-slash relative paths. --root defaults to cwd.",
+  "All successful commands except task-brief output JSON. verify-run exits 2 on mismatch.",
+  "run requires --yes: code executes with your own permissions, not inside a sandbox.",
+  "Task states are human-managed records, not automatic agent execution.",
+  "Use only trusted projects. No credentials, AI calls, automatic installs or cloud publishing."
+].join("\n");
+function required(v,name){if(typeof v!=="string"||!v.trim())throw Error("Missing --"+name);return v;}
+function revision(v){if(typeof v!=="string"||!/^(0|[1-9]\d*)$/.test(v)||!Number.isSafeInteger(Number(v)))throw Error("Provide a nonnegative integer --revision.");return Number(v);}
+function out(value){process.stdout.write(JSON.stringify(value,null,2)+"\n");}
+async function main(argv){
+  const [command,...args]=argv;
+  if(!command||command==="--help"||command==="help"){process.stdout.write(HELP+"\n");return;}
+  if(!Object.hasOwn(spec,command))throw Error("Unknown command: "+command);
+  const {values:v}=parseArgs({args,options:spec[command],strict:true,allowPositionals:false});
+  if(command==="init"){out({root:await initializeProject(path.resolve(required(v.parent,"parent")),required(v.name,"name"))});return;}
+  const root=await fs.realpath(path.resolve(v.root||process.cwd()));
+  if(!(await fs.stat(root)).isDirectory())throw Error("Project root must be a directory.");
+  switch(command){
+    case "status":{
+      const inv=await scanWorkspace(root);
+      const [ex,rr,tt,lock]=await Promise.all([research.listExperiments(root,inv),runner.listRuns(root),tasks.listTasks(root),runner.inspectLock(root)]);
+      out({project:inv.name,files:inv.files.length,counts:inv.counts,graph:{nodes:inv.graph.nodes.length,edges:inv.graph.edges.length,unresolved:inv.graph.unresolved},experiments:ex.items,runs:rr.items,tasks:tt.items.map(({goal,criteria,references,...t})=>t),lock,warnings:[...inv.warnings,...ex.warnings,...rr.warnings,...tt.warnings]});break;
+    }
+    case "graph":{const inv=await scanWorkspace(root);out({graph:inv.graph,warnings:inv.warnings});break;}
+    case "doctor":out({tools:await runner.toolVersions(root),note:"Version probes only. No packages installed."});break;
+    case "lock":out({lock:await runner.inspectLock(root)});break;
+    case "experiment-create":out({file:await createExperiment(root,required(v.name,"name"))});break;
+    case "runs":out(await runner.listRuns(root));break;
+    case "verify-run":{
+      const result=await verifyRun(root,required(v.id,"id"));out(result);if(!result.allMatch)process.exitCode=2;break;
+    }
+    case "run":{
+      if(!v.yes)throw Error("Explicit --yes is required to execute local code.");
+      let running=null,interrupted=false;
+      const signal=()=>{interrupted=true;if(running)void runner.cancelRun(root,running.id).catch(()=>{});};
+      process.on("SIGINT",signal);process.on("SIGTERM",signal);
+      try{
+        running=await runner.startRun(root,{script:required(v.script,"script"),inputs:v.input||[],experiment:v.experiment||null});
+        if(interrupted)await runner.cancelRun(root,running.id).catch(()=>{});
+        const finish=await running.done;out({id:running.id,start:running.start,finish});
+        if(finish.status!=="succeeded"||!finish.persisted||!finish.lockReleased)process.exitCode=1;
+      }finally{process.removeListener("SIGINT",signal);process.removeListener("SIGTERM",signal);}
+      break;
+    }
+    case "tasks":out(await tasks.listTasks(root));break;
+    case "task-inspect":out(await tasks.getTask(root,required(v.id,"id")));break;
+    case "task-create":out(await tasks.createTask(root,{title:required(v.title,"title"),goal:required(v.goal,"goal"),criteria:required(v.criteria,"criteria"),assignee:v.assignee,dependencies:v.dependency||[],references:v.reference||[],experiment:v.experiment,runId:v.run}));break;
+    case "task-transition":case "task-assign":out(await tasks.changeTask(root,required(v.id,"id"),{kind:command==="task-transition"?"transition":"assign",revision:revision(v.revision),to:required(v.to,"to"),reason:required(v.reason,"reason"),evidence:v.evidence||[]}));break;
+    case "task-brief":process.stdout.write(await tasks.taskBrief(root,required(v.id,"id")));break;
+  }
+}
+if(require.main===module)main(process.argv.slice(2)).catch(e=>{process.stderr.write("Potr: "+e.message+"\n");process.exitCode=1;});
+module.exports={main};

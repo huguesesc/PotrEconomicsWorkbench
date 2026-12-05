@@ -1,9 +1,10 @@
 "use strict";
 (() => {
   const vscode=acquireVsCodeApi(),$=id=>document.getElementById(id),main=$("main"),nav=$("tabs");
-  const tabs=[["home","Overview"],["graph","Knowledge graph"],["files","Files & data"],["figures","Figures"],["agents","Terminals & AI"],["lab","Research lab"],["library","Library"],["environment","Environment"]];
+  const tabs=[["home","Overview"],["graph","Knowledge graph"],["files","Files & data"],["figures","Figures"],["agents","Terminals & AI"],["tasks","Tasks & review"],["lab","Research lab"],["library","Library"],["environment","Environment"]];
   let inventory=null,features={},terms=[],host="",tab=vscode.getState()?.tab||"home",query="",kind="all",noteQuery="",selectedNote="",localGraph=false,selectedFigure="",table=null,figure=null;
   let lab={experiments:[],runs:[],dependencies:[],warnings:[]},labScript="",labExperiment="",labRun="",runDetails=null,comparison=null,bibSelection="",bibQuery="",bibliography=null,zoteroQuery="",zotero=null,versions=[];
+  let operations={tasks:[],warnings:[],lock:null},selectedTask="",taskDetails=null,runVerification=null;
   let transform={x:0,y:0,k:1};
   const post=(type,props={})=>vscode.postMessage({type,...props});
   function el(tag,cls,text){const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=String(text);return node;}
@@ -47,7 +48,7 @@
     right.append(button("Open knowledge graph",()=>navigate("graph"),"primary"));
     add(columns,left,right);main.append(columns);
     const researchLinks=section("Research workflow","Move from evidence and hypotheses to documented empirical results.");
-    const researchActions=el("div","quick-actions");add(researchActions,button("Research lab · "+lab.experiments.length+" experiments",()=>navigate("lab"),"primary"),button("Library & citations",()=>navigate("library")),button("Environment & publishing",()=>navigate("environment")));researchLinks.append(researchActions);main.append(researchLinks);
+    const researchActions=el("div","quick-actions");add(researchActions,button("Research lab · "+lab.experiments.length+" experiments",()=>navigate("lab"),"primary"),button("Tasks & review · "+operations.tasks.length,()=>navigate("tasks")),button("Library & citations",()=>navigate("library")),button("Environment & publishing",()=>navigate("environment")));researchLinks.append(researchActions);main.append(researchLinks);
     if(inventory.warnings.length){const warn=section("Index notices");inventory.warnings.forEach(w=>warn.append(el("p","muted",w)));main.append(warn);}
   }
   function svgEl(tag,attrs={},text){const e=document.createElementNS("http://www.w3.org/2000/svg",tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));if(text!==undefined)e.textContent=String(text);return e;}
@@ -183,7 +184,70 @@
     s.value=items.some(i=>i.id===selected)?selected:"";s.addEventListener("change",()=>onChange(s.value));return field(label,s);
   }
   function stateText(s){return String(s||"unknown").replace(/-/g," ");}
-  function pill(s){const p=el("span","run-state "+(["succeeded","validated"].includes(s)?"positive":["failed","launch-error","rejected"].includes(s)?"negative":["running","in-progress","review"].includes(s)?"active-state":""),stateText(s));return p;}
+  function pill(s){const p=el("span","run-state "+(["succeeded","validated","done","unchanged"].includes(s)?"positive":["failed","launch-error","rejected","changed","missing","unreadable"].includes(s)?"negative":["running","in-progress","review","lock-held","blocked"].includes(s)?"active-state":""),stateText(s));return p;}
+
+  function taskBoard(){
+    const intro=section("Research tasks & review","A local, revisioned task ledger for people and installed AI agents. Statuses are operator decisions, not observed provider activity.");
+    const controls=el("div","quick-actions");add(controls,button("+ Research task",()=>post("createTask"),"primary"),button("Refresh tasks",()=>post("refresh")),button("AI terminals",()=>navigate("agents")));intro.append(controls);main.append(intro);
+    const items=operations.tasks||[],lanes=[["Prepare",["proposed","ready"]],["Work",["in-progress","blocked"]],["Review",["review"]],["Closed",["done","cancelled"]]];
+    const board=el("div","task-board");
+    for(const [name,states] of lanes){
+      const lane=el("section","task-lane"),cards=items.filter(t=>states.includes(t.status));
+      add(lane,el("h3","",name+" · "+cards.length));
+      for(const task of cards){
+        const card=el("article","task-card");card.dataset.task=task.id;
+        const heading=el("div","task-card-heading");add(heading,pill(task.status),el("small","muted","r"+task.revision));
+        add(card,heading,button(task.title,()=>{selectedTask=task.id;post("inspectTask",{id:task.id});},"text-button"),el("p","muted break",task.goal.length>180?task.goal.slice(0,177)+"…":task.goal),el("small","muted break","Assignee: "+task.assignee));
+        if(task.blockedBy?.length)card.append(el("p","notice",task.blockedBy.length+" prerequisite"+(task.blockedBy.length===1?"":"s")+" not complete"));
+        const actions=el("div","quick-actions");add(actions,button("Inspect",()=>{selectedTask=task.id;post("inspectTask",{id:task.id});}),button("Copy brief",()=>post("copyTaskBrief",{id:task.id})));card.append(actions);lane.append(card);
+      }
+      if(!cards.length)lane.append(el("p","empty","No tasks"));
+      board.append(lane);
+    }
+    main.append(board);
+    if(taskDetails){
+      const t=taskDetails,summary=items.find(i=>i.id===t.id),detail=section(t.title,"Task "+t.id+" · revision "+t.revision);
+      const state=el("div","quick-actions");add(state,pill(t.status),el("span","muted","Assignee: "+t.assignee));
+      if(summary?.allowedTransitions?.length){
+        state.append(button("Advance / record decision",()=>post("transitionTask",{id:t.id,revision:t.revision}),"primary"));
+        state.append(button("Reassign",()=>post("assignTask",{id:t.id,revision:t.revision})));
+      }
+      state.append(button("Copy task brief",()=>post("copyTaskBrief",{id:t.id})));detail.append(state);
+      if(summary&&summary.revision!==t.revision)detail.append(el("p","notice","A newer revision exists. Reopen this task before changing it."));
+      add(detail,el("h3","","Objective"),el("p","task-text",t.goal),el("h3","","Acceptance criteria"),el("p","task-text",t.criteria));
+      const refs=el("div","quick-actions");
+      for(const file of [...new Set([...(t.experiment?[t.experiment]:[]),...(t.references||[])])]){
+        const b=button(file,()=>post("open",{id:file}),"text-button");b.disabled=!inventory.files.some(f=>f.id===file);refs.append(b);
+      }
+      if(t.runId)refs.append(button("Inspect linked run",()=>{labRun=t.runId;runDetails=null;navigate("lab");post("inspectRun",{id:t.runId});}));
+      add(detail,el("h3","","Local references"),refs);
+      if(!t.experiment&&!t.runId&&!t.references?.length)detail.append(el("p","muted","No references declared."));
+      if(t.dependencies?.length){
+        detail.append(el("h3","","Prerequisites"));
+        for(const id of t.dependencies){const dep=items.find(x=>x.id===id),blocked=summary?.blockedBy?.find(x=>x.id===id);const row=el("div","file-row");add(row,el("span","break",dep?.title||blocked?.title||id),pill(blocked?.status||dep?.status||(summary?"done":"unknown")));if(dep)row.append(button("Inspect",()=>post("inspectTask",{id})));detail.append(row);}
+      }
+      detail.append(el("h3","","Decision history"));
+      const events=el("div","task-history");add(events,el("p","muted","Revision 0 · created "+t.created));
+      for(const event of t.history||[]){
+        const row=el("div","history-event");add(row,el("strong","","Revision "+event.revision+" · "+event.kind+" · "+stateText(event.from)+" → "+stateText(event.to)),el("small","muted",event.created),el("p","task-text",event.reason));
+        for(const file of event.evidence||[])row.append(button(file,()=>post("open",{id:file}),"text-button"));
+        events.append(row);
+      }
+      detail.append(events);main.append(detail);
+    }
+    if(operations.warnings?.length){const warn=section("Operations notices");operations.warnings.forEach(w=>warn.append(el("p","notice",w)));main.append(warn);}
+  }
+  function verificationPanel(report){
+    const box=section("Declared input verification","Checked "+report.checkedAt+" · "+report.id);
+    box.classList.add("run-verification");
+    const counts=report.counts;
+    add(box,pill(report.allMatch?"unchanged":"changed"),el("p","muted",counts.unchanged+" unchanged · "+counts.changed+" changed · "+counts.missing+" missing · "+counts.unreadable+" unreadable"));
+    for(const item of report.inputs){
+      const row=el("div","audit-row");add(row,el("strong","break",item.id),pill(item.status),el("small","muted","Recorded SHA-256"),el("code","break",item.expected),el("small","muted","Current SHA-256"),el("code","break",item.observed||"Unavailable"));if(item.reason)row.append(el("p","notice",item.reason));box.append(row);
+    }
+    box.append(el("p","notice",report.notice));return box;
+  }
+
   function researchLab(){
     const intro=section("Research laboratory","Experiments, executed specifications, reproducibility records and handoffs. Process success is not scientific validation.");
     const actions=el("div","quick-actions");add(actions,button("+ Experiment",()=>post("newExperiment"),"primary"),button("Compare estimate CSVs",()=>post("compareEstimates")),button("New agent handoff",()=>post("newHandoff",{experiment:labExperiment||null,runId:labRun||null})),button("Refresh ledger",()=>post("refresh")));intro.append(actions);main.append(intro);
@@ -198,6 +262,7 @@
     add(forms,selectField("Script or manuscript",scripts.map(f=>({id:f.id,label:f.id})),labScript,v=>{labScript=v;}),selectField("Link experiment (optional)",lab.experiments.map(e=>({id:e.id,label:e.title})),labExperiment,v=>{labExperiment=v;},"No experiment"));
     execute.append(forms);
     const start=button("Prepare tracked run",()=>{if(!labScript){status("Select a script or manuscript.",true);return;}post("trackedRun",{id:labScript,experiment:labExperiment||null});},"primary");
+    if(operations.lock){start.disabled=true;const lock=operations.lock;execute.append(el("p","notice break","Project run lock held: "+lock.runId+" · PID "+lock.pid+" · "+lock.ownerProcess+". Refresh after completion. Never remove a lock while a process may still be active."));}
     execute.append(start);execute.append(el("p","muted small-space","Records selected input hashes, executable version, Git state, local logs and actual process exit. Never installs packages or auto-runs an agent."));
     add(cols,experiments,execute);main.append(cols);
     const ledger=section("Run history","Latest local run records · incomplete records are not assumed successful.");
@@ -214,10 +279,11 @@
       const s=runDetails.start,f=runDetails.finish,d=section("Run detail",s.id);
       add(d,el("h3","",s.script),pill(runDetails.status),el("p","muted break",s.runtimeVersion||"Runtime version unavailable"),el("p","muted break","Git: "+(s.git?.commit||"not available")+" · "+(s.git?.dirty===true?"dirty working tree":s.git?.dirty===false?"clean at start":"working-tree state unknown")));
       if(f)add(d,el("p","muted","Exit: "+String(f.exitCode??"none")+" · "+(f.finished||"")+" · "+(f.stdoutTruncated||f.stderrTruncated?"logs truncated":"logs within capture bound")));
-      const files=el("div","quick-actions");for(const [name,label] of [["start.json","Start record"],["stdout.log","Stdout"],["stderr.log","Stderr"],...(f?[["finish.json","Finish record"]]:[])])files.append(button(label,()=>post("openRunArtifact",{id:s.id,name})));d.append(files);
+      const files=el("div","quick-actions");for(const [name,label] of [["start.json","Start record"],["stdout.log","Stdout"],["stderr.log","Stderr"],...(f?[["finish.json","Finish record"]]:[])])files.append(button(label,()=>post("openRunArtifact",{id:s.id,name})));files.append(button("Verify declared inputs",()=>post("verifyRun",{id:s.id}),"primary"));d.append(files);
       d.append(el("h3","","Declared inputs · SHA-256"));
       for(const input of s.inputs){const row=el("div","hash-row");add(row,el("span","break",input.id),el("code","break",input.sha256));d.append(row);}
       d.append(el("p","notice",s.provenanceScope||"Recorded inputs only."));main.append(d);
+      if(runVerification?.id===s.id)main.append(verificationPanel(runVerification));
     }
     if(comparison){
       const cmp=section("Estimate comparison",comparison.notice);
@@ -291,7 +357,7 @@
 
   function render(){setTabs();main.replaceChildren();if(!inventory){main.append(el("div","empty","Loading project inventory…"));return;}
     $("project").textContent=inventory.name+" · Research workbench";$("host").textContent=host+" · Local";
-    if(tab==="graph")graph();else if(tab==="files")files();else if(tab==="figures")figures();else if(tab==="agents")agents();else if(tab==="lab")researchLab();else if(tab==="library")literature();else if(tab==="environment")environment();else overview();
+    if(tab==="graph")graph();else if(tab==="files")files();else if(tab==="figures")figures();else if(tab==="agents")agents();else if(tab==="tasks")taskBoard();else if(tab==="lab")researchLab();else if(tab==="library")literature();else if(tab==="environment")environment();else overview();
   }
   $("focus-view").addEventListener("click",()=>post("focusView"));
   $("refresh").addEventListener("click",()=>post("refresh"));
@@ -300,11 +366,14 @@
   window.addEventListener("message",e=>{
     const m=e.data;if(!m||typeof m.type!=="string")return;
     if(m.type==="busy")status("Indexing local project…");
-    else if(m.type==="state"){inventory=m.inventory;features=m.features;terms=m.terminals;host=m.host;if(m.lab)lab=m.lab;status(inventory.files.length+" files indexed · "+inventory.graph.nodes.length+" notes · local only");render();}
+    else if(m.type==="state"){inventory=m.inventory;features=m.features;terms=m.terminals;host=m.host;if(m.lab)lab=m.lab;if(m.operations)operations=m.operations;status(inventory.files.length+" files indexed · "+inventory.graph.nodes.length+" notes · local only");render();}
     else if(m.type==="error")status(m.message,true);
     else if(m.type==="notice")status(m.message);
     else if(m.type==="lab"){lab=m.lab;if(tab==="lab"||tab==="home"||tab==="environment")render();}
-    else if(m.type==="runDetails"){runDetails=m.record;if(tab==="lab")render();}
+    else if(m.type==="runDetails"){runDetails=m.record;runVerification=null;if(tab==="lab")render();}
+    else if(m.type==="operations"){operations=m.operations;if(["tasks","lab","home"].includes(tab))render();}
+    else if(m.type==="taskDetails"){taskDetails=m.task;selectedTask=m.task.id;if(tab==="tasks")render();}
+    else if(m.type==="runVerification"){runVerification=m.verification;if(tab==="lab")render();}
     else if(m.type==="estimateComparison"){comparison=m.comparison;status("Estimate comparison loaded");if(tab==="lab")render();}
     else if(m.type==="bibliography"){bibliography=m.bibliography;bibSelection=bibliography.id;status("Bibliography metadata loaded");if(tab==="library")render();}
     else if(m.type==="zotero"){zotero=m.zotero;status("Local Zotero metadata loaded");if(tab==="library")render();}
