@@ -1,0 +1,238 @@
+"use strict";
+(()=>{
+  const vscode=acquireVsCodeApi(),M=window.PotrResourceModel,$=id=>document.getElementById(id);
+  const main=$("main"),nav=$("tabs");
+  const names={files:"Files",notes:"Notes",graph:"Graph",figures:"Figures",data:"Data",tools:"Tools"};
+  let inventory=null,state=null,stored=vscode.getState(),query="",noteQuery="",figureQuery="",dataQuery="",preview=null,sequence=0,expected=0,summary=null,selectedFigure="",selectedData="";
+  let zoom={x:0,y:0,k:1},preferred=null;
+  const post=(type,props={})=>vscode.postMessage({type,...props});
+  function el(tag,cls,text){const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=String(text);return node;}
+  function add(parent,...children){parent.append(...children);return parent;}
+  function button(label,fn,cls=""){const b=el("button",cls,label);b.type="button";b.addEventListener("click",fn);return b;}
+  function status(text,error=false){$("status").textContent=text;$("status").classList.toggle("error",error);}
+  function search(label,value,change){const i=el("input","search");i.type="search";i.placeholder=label;i.setAttribute("aria-label",label);i.value=value;i.addEventListener("input",()=>change(i.value));return i;}
+  function persist(){if(state){stored={...state};vscode.setState(stored);}}
+  function changeTab(tab){if(!M.tabs.includes(tab))return;preferred=tab;if(!state)return;state.tab=tab;persist();render();if(tab==="tools")post("summary");}
+  function selectNote(id,tab){
+    state.selectedNote=id;zoom={x:0,y:0,k:1};if(tab)state.tab=tab;persist();render();
+  }
+  function open(id){post("open",{id});}
+  function request(id){
+    expected=++sequence;preview=null;status("Reading local preview…");
+    post("preview",{id,request:expected});
+  }
+  function size(bytes){return bytes<1024?bytes+" B":bytes<1048576?(bytes/1024).toFixed(1)+" KB":(bytes/1048576).toFixed(1)+" MB";}
+  function kindLabel(f){const ext=f.id.includes(".")?f.id.split(".").pop().toUpperCase():f.kind;return ext.length<8?ext:f.kind;}
+  function blank(text){return el("p","empty",text);}
+  function detail(label,text){return add(el("div","detail"),el("span","muted",label),el("strong","",text));}
+  function row(file,actions=[]){
+    const r=el("div","file-row");r.dataset.file=file.id;
+    const label=button(file.name,()=>open(file.id),"file-name");
+    const content=el("div","file-content");
+    add(content,label,el("small","muted path",file.id));
+    const badge=el("span","file-type",kindLabel(file));
+    const right=el("div","actions");actions.forEach(a=>right.append(a));
+    return add(r,badge,content,right);
+  }
+  function section(title,detailText){
+    const s=el("section","section");if(title)s.append(el("h3","",title));if(detailText)s.append(el("p","muted",detailText));return s;
+  }
+  function tabs(){
+    nav.replaceChildren();
+    for(const id of M.tabs){
+      const b=button(names[id],()=>changeTab(id),state?.tab===id?"active":"");
+      b.dataset.tab=id;b.setAttribute("aria-current",state?.tab===id?"page":"false");nav.append(b);
+    }
+  }
+  function browse(){
+    const filter=search("Find a file…",query,v=>{query=v;draw();});
+    main.append(filter);
+    const crumbs=el("div","breadcrumbs"),list=el("div","list");main.append(crumbs,list);
+    function folder(id){state.folder=M.normalizeFolder(inventory.files,id);query="";filter.value="";persist();draw();}
+    function draw(){
+      const result=M.browse(inventory.files,state.folder,query);
+      state.folder=result.folder;crumbs.replaceChildren();list.replaceChildren();
+      if(result.searching)crumbs.append(el("span","muted",result.total+" matching files across project"));
+      else{
+        crumbs.append(button("Project",()=>folder(""),"crumb"));
+        let current="";
+        for(const part of state.folder.split("/").filter(Boolean)){current=current?current+"/"+part:part;const dest=current;crumbs.append(el("span","muted","/"),button(part,()=>folder(dest),"crumb"));}
+        if(state.folder)list.append(button("↰  Parent folder",()=>folder(result.parent),"parent"));
+      }
+      for(const entry of result.entries){
+        if(entry.type==="folder"){
+          const r=el("div","file-row folder-row");r.dataset.folder=entry.id;
+          add(r,el("span","folder-icon","▸"),button(entry.name,()=>folder(entry.id),"file-name"),el("span","muted",""+entry.count));list.append(r);
+        }else{
+          const actions=[];
+          if(/\.(csv|tsv)$/i.test(entry.id))actions.push(button("Preview",()=>{selectedData=entry.id;changeTab("data");request(entry.id);}));
+          if(/\.(png|jpe?g|gif|webp)$/i.test(entry.id))actions.push(button("View",()=>{selectedFigure=entry.id;changeTab("figures");request(entry.id);}));
+          if(entry.kind==="note")actions.push(button("Links",()=>selectNote(entry.id,"notes")));
+          list.append(row(entry,actions));
+        }
+      }
+      if(!result.entries.length)list.append(blank("No matching indexed files."));
+      if(result.total>result.entries.length)list.append(el("p","notice","Showing "+result.entries.length+" / "+result.total+". Search to narrow."));
+    }
+    draw();
+  }
+  function noteDetails(id){
+    const node=inventory.graph.nodes.find(n=>n.id===id);
+    if(!node)return blank("Select a note to inspect its connections.");
+    const s=section(node.title,node.id);s.classList.add("note-details");
+    const controls=el("div","actions");add(controls,button("Open note",()=>open(id),"primary"),button("Local graph",()=>{state.localGraph=true;selectNote(id,"graph");}));
+    s.append(controls);
+    const links=M.backlinks(inventory.graph,id);
+    for(const [label,items] of [["Backlinks",links.incoming],["Outgoing links",links.outgoing]]){
+      s.append(el("h4","",label+" ("+items.length+")"));
+      if(!items.length)s.append(el("p","muted","None"));
+      for(const n of items.slice(0,25))s.append(button(n.title,()=>selectNote(n.id),"link"));
+      if(items.length>25)s.append(el("p","muted","25 of "+items.length+" links; use the full dashboard."));
+    }
+    if(links.unresolved.length){
+      s.append(el("h4","","Unresolved wikilinks ("+links.unresolved.length+")"));
+      links.unresolved.slice(0,25).forEach(l=>s.append(el("p","notice",l.target+" · "+l.reason)));
+    }
+    return s;
+  }
+  function notes(){
+    const controls=el("div","toolbar");add(controls,search("Find a note…",noteQuery,v=>{noteQuery=v;draw();}),button("+ Note",()=>post("newNote"),"primary"));main.append(controls);
+    const list=el("div","list note-list");main.append(list);
+    function draw(){
+      list.replaceChildren();const q=noteQuery.toLowerCase(),nodes=inventory.graph.nodes.filter(n=>(n.title+" "+n.id).toLowerCase().includes(q)).sort((a,b)=>a.title.localeCompare(b.title)||a.id.localeCompare(b.id));
+      for(const n of nodes.slice(0,150)){
+        const r=el("div","file-row");r.dataset.note=n.id;
+        const text=el("div","file-content");
+        add(text,button(n.title,()=>selectNote(n.id),"file-name"+(n.id===state.selectedNote?" selected":"")),el("small","muted path",n.id));
+        add(r,text,el("span","muted",n.backlinks+" back"),button("Open",()=>open(n.id)));list.append(r);
+      }
+      if(!nodes.length)list.append(blank("No matching indexed notes."));
+      if(nodes.length>150)list.append(el("p","notice","Showing 150 of "+nodes.length+" notes."));
+    }
+    draw();main.append(noteDetails(state.selectedNote));
+  }
+  function svg(tag,attrs={},text){
+    const n=document.createElementNS("http://www.w3.org/2000/svg",tag);
+    for(const [key,value] of Object.entries(attrs))n.setAttribute(key,String(value));
+    if(text!==undefined)n.textContent=String(text);return n;
+  }
+  function graph(){
+    const controls=el("div","toolbar");
+    const filter=search("Filter graph…",noteQuery,v=>{noteQuery=v;draw();});
+    const toggle=button(state.localGraph?"Global":"Local",()=>{if(!state.selectedNote&&!state.localGraph){status("Select a note first.",true);return;}state.localGraph=!state.localGraph;zoom={x:0,y:0,k:1};persist();draw();});
+    add(controls,filter,toggle,button("Reset",()=>{zoom={x:0,y:0,k:1};draw();}));main.append(controls);
+    const canvas=el("section","graph-canvas"),details=el("div","graph-details");main.append(canvas,details);
+    function draw(){
+      canvas.replaceChildren();details.replaceChildren();toggle.textContent=state.localGraph?"Global":"Local";
+      const graph=inventory.graph,cut=M.graphSlice(graph,{query:noteQuery,selected:state.selectedNote,local:state.localGraph,limit:80});
+      const width=460,height=270,s=svg("svg",{viewBox:"0 0 "+width+" "+height,class:"graph-svg",role:"img","aria-label":"Interactive Markdown knowledge graph"}),layer=svg("g");
+      s.append(layer);const points=M.layout(cut.nodes,cut.edges,width,height),map=new Map(points.map(p=>[p.id,p]));
+      function update(){layer.setAttribute("transform","translate("+zoom.x+" "+zoom.y+") scale("+zoom.k+")");}
+      update();
+      for(const e of cut.edges){const a=map.get(e.from),b=map.get(e.to);layer.append(svg("line",{x1:a.x,y1:a.y,x2:b.x,y2:b.y,class:"edge"+(e.from===state.selectedNote||e.to===state.selectedNote?" linked":"")}));}
+      for(const p of points){
+        const n=p.node,r=Math.min(11,4.7+Math.sqrt(n.degree)*1.6),g=svg("g",{transform:"translate("+p.x+" "+p.y+")",class:"node"+(n.id===state.selectedNote?" selected":""),tabindex:0,role:"button","aria-label":"Select "+n.title});
+        g.append(svg("circle",{r,class:n.unresolved.length?"unresolved":""}),svg("title",{},n.id));
+        if(cut.nodes.length<=18||n.id===state.selectedNote)g.append(svg("text",{y:r+11,"text-anchor":"middle"},n.title.length>24?n.title.slice(0,22)+"…":n.title));
+        const choose=()=>{state.selectedNote=n.id;persist();draw();};
+        g.addEventListener("click",choose);g.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();choose();}});
+        layer.append(g);
+      }
+      if(!points.length)layer.append(svg("text",{x:width/2,y:height/2,"text-anchor":"middle",class:"graph-empty"},"No matching notes"));
+      let drag=null;
+      function point(e){const p=s.createSVGPoint();p.x=e.clientX;p.y=e.clientY;return p.matrixTransform(s.getScreenCTM().inverse());}
+      s.addEventListener("wheel",e=>{e.preventDefault();const p=point(e),k=Math.max(.5,Math.min(4,zoom.k*Math.exp(-e.deltaY*.001)));zoom.x=p.x-(p.x-zoom.x)*k/zoom.k;zoom.y=p.y-(p.y-zoom.y)*k/zoom.k;zoom.k=k;update();},{passive:false});
+      s.addEventListener("pointerdown",e=>{if(e.target.closest?.(".node"))return;drag=point(e);s.setPointerCapture(e.pointerId);});
+      s.addEventListener("pointermove",e=>{if(!drag)return;const p=point(e);zoom.x+=p.x-drag.x;zoom.y+=p.y-drag.y;drag=p;update();});
+      s.addEventListener("pointerup",()=>drag=null);s.addEventListener("pointercancel",()=>drag=null);
+      add(canvas,el("p","graph-count",cut.nodes.length+" / "+cut.total+" notes · "+cut.edges.length+" links"),s);
+      if(cut.total>cut.nodes.length)canvas.append(el("p","notice","Showing 80 connected matching nodes. Filter or use local mode."));
+      const picker=el("select","select");picker.setAttribute("aria-label","Select graph note");
+      const empty=el("option","","Select a note…");empty.value="";picker.append(empty);
+      for(const n of cut.nodes){const o=el("option","",n.title);o.value=n.id;picker.append(o);}
+      picker.value=cut.nodes.some(n=>n.id===state.selectedNote)?state.selectedNote:"";
+      picker.addEventListener("change",()=>{state.selectedNote=picker.value;persist();draw();});
+      add(details,picker,noteDetails(state.selectedNote));
+    }
+    draw();
+  }
+  function figureTab(){
+    const controls=el("div","toolbar");add(controls,button("Live plots",()=>post("livePlots"),"primary"),button("Refresh",()=>post("refresh")));
+    main.append(controls);
+    if(preview?.kind==="figure"&&preview.preview.id===selectedFigure){
+      const box=el("section","figure-panel"),img=el("img","figure");img.alt="Saved scientific figure: "+selectedFigure;img.src=preview.preview.data;
+      add(box,el("p","path",selectedFigure),img,button("Open original",()=>open(selectedFigure)));main.append(box);
+    }
+    const filter=search("Find saved figures…",figureQuery,v=>{figureQuery=v;draw();}),list=el("div","list");add(main,filter,list);
+    function draw(){
+      list.replaceChildren();const files=inventory.files.filter(f=>f.kind==="figure"&&f.id.toLowerCase().includes(figureQuery.toLowerCase())).sort((a,b)=>b.modified.localeCompare(a.modified)||a.id.localeCompare(b.id));
+      for(const f of files.slice(0,150)){
+        const b=button(/\.(png|jpe?g|gif|webp)$/i.test(f.id)?"View":"Open",()=>{if(/\.(png|jpe?g|gif|webp)$/i.test(f.id)){selectedFigure=f.id;request(f.id);}else open(f.id);});
+        list.append(row(f,[b]));
+      }
+      if(!files.length)list.append(blank("No saved figures. Save a plot from R or Python and refresh."));
+      if(files.length>150)list.append(el("p","notice","Showing 150 of "+files.length+"."));
+    }
+    draw();
+  }
+  function dataTab(){
+    if(preview?.kind==="table"&&preview.preview.id===selectedData){
+      const p=preview.preview,box=el("section","preview-panel"),wrap=el("div","table-scroll"),table=el("table"),body=el("tbody");
+      p.rows.forEach((r,i)=>{const tr=el("tr");r.forEach(cell=>tr.append(el(i===0?"th":"td","",cell.length>160?cell.slice(0,157)+"…":cell)));body.append(tr);});
+      table.append(body);wrap.append(table);
+      add(box,el("p","path",p.id),wrap,button("Open in IDE",()=>open(p.id),"primary"));
+      if(p.rowsTruncated||p.colsTruncated||p.malformed)box.append(el("p","notice","Bounded or irregular preview; inspect the full dataset."));
+      box.append(el("p","muted","At most 41 rows, 60 columns, 256 KiB."));main.append(box);
+    }
+    const filter=search("Find a dataset…",dataQuery,v=>{dataQuery=v;draw();}),list=el("div","list");add(main,filter,list);
+    function draw(){
+      list.replaceChildren();const files=inventory.files.filter(f=>f.kind==="data"&&f.id.toLowerCase().includes(dataQuery.toLowerCase()));
+      for(const f of files.slice(0,150)){
+        const a=[el("span","muted",size(f.bytes))];
+        if(/\.(csv|tsv)$/i.test(f.id))a.push(button("Preview",()=>{selectedData=f.id;request(f.id);}));
+        list.append(row(f,a));
+      }
+      if(!files.length)list.append(blank("No indexed datasets."));
+      if(files.length>150)list.append(el("p","notice","Showing 150 of "+files.length+"."));
+    }
+    draw();
+  }
+  function tools(){
+    const s=section("Research workspace","Open the larger lab only when you need it.");
+    const grid=el("div","metrics"),counts=inventory.counts;
+    add(grid,detail("Scripts",counts.script||0),detail("Notes",inventory.graph.nodes.length),detail("Data",counts.data||0),detail("Figures",counts.figure||0));
+    if(summary)add(grid,detail("Experiments",summary.experiments),detail("Tracked runs",summary.runs),detail("Tasks",summary.tasks));s.append(grid);
+    const controls=el("div","tool-grid");
+    for(const [name,action,style] of [["Research dashboard","dashboard","primary"],["New experiment","newExperiment",""],["New note","newNote",""],["AI terminal","agent",""],["Project shell","shell",""],["Scientific console","console",""],["Live plots","livePlots",""],["Variables","variables",""],["Native Explorer","explorer",""],["Restore native layout","restore",""]])controls.append(button(name,()=>post(action),style));
+    s.append(controls);main.append(s);
+    if(inventory.warnings.length||summary?.warnings?.length){const notices=section("Index notices");[...inventory.warnings,...(summary?.warnings||[])].slice(0,10).forEach(w=>notices.append(el("p","notice",w)));main.append(notices);}
+  }
+  function render(){
+    tabs();main.replaceChildren();
+    if(!inventory||!state){main.append(blank("Open or choose a trusted local project."));return;}
+    $("project").textContent=inventory.name;
+    switch(state.tab){case "notes":notes();break;case "graph":graph();break;case "figures":figureTab();break;case "data":dataTab();break;case "tools":tools();break;default:browse();}
+  }
+  $("choose").addEventListener("click",()=>post("choose"));
+  $("refresh").addEventListener("click",()=>post("refresh"));
+  window.addEventListener("message",e=>{
+    const m=e.data;if(!m||typeof m.type!=="string")return;
+    if(m.type==="busy")status("Indexing project…");
+    else if(m.type==="error")status(m.message,true);
+    else if(m.type==="reset"||m.type==="noProject"){
+      inventory=null;state=null;preview=null;summary=null;expected=++sequence;preferred=null;$("project").textContent="Choose a project";status("Choose an open project.");render();
+    }else if(m.type==="state"){
+      const changed=state?.rootKey!==m.rootKey;
+      inventory=m.inventory;state=M.restoreState(state||stored,m.rootKey,inventory.files);
+      if(changed){query=noteQuery=figureQuery=dataQuery="";preview=null;summary=null;selectedFigure=selectedData="";expected=++sequence;zoom={x:0,y:0,k:1};}
+      if(M.tabs.includes(m.preferredTab))state.tab=m.preferredTab;
+      else if(preferred&&M.tabs.includes(preferred))state.tab=preferred;
+      preferred=null;persist();render();status(inventory.files.length+" files · "+inventory.graph.nodes.length+" notes"+(inventory.truncated?" · bounded index":""));
+      if(state.tab==="tools")post("summary");
+    }else if(m.type==="selectTab")changeTab(m.tab);
+    else if(m.type==="preview"&&m.request===expected){preview={kind:m.kind,preview:m.preview};render();status("Local preview ready");}
+    else if(m.type==="summary"){summary=m.summary;if(state?.tab==="tools")render();}
+  });
+  if(document.documentElement.dataset.potrTest==="true")window.addEventListener("potrGuiTestResult",e=>post("potrGuiTestResult",{result:e.detail}));
+  render();post("ready");
+})();

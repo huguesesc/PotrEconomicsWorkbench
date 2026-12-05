@@ -1,8 +1,23 @@
 # Potr Economics Workbench
 
-**Version 0.4.0 — research operations and portable CLI (development preview).**
+**Version 0.5.0 — four-pane research workspace (development preview).**
 
-Potr is an independent Positron-compatible extension for local-first economics and empirical research. Open a workspace, then select **Potr Economics → Open Research Workbench** or use `Ctrl+Alt+P` (`Cmd+Alt+P` on macOS).
+Potr is an independent Positron-compatible extension for local-first economics and empirical research. Open a workspace, then select **Potr Economics → Open Four-pane Research Workspace** or use `Ctrl+Alt+P` (`Cmd+Alt+P` on macOS).
+
+## Four-pane workspace (recommended)
+
+Open a local trusted project and use **Potr: Open Four-pane Research Workspace** (Ctrl+Alt+P, Cmd+Alt+P on macOS). Potr applies Positron's native Stacked layout, closes the primary sidebar, keeps the scientific panel below the editor, and docks Research Resources alongside real runtime variables in the Session container.
+
+| Pane | What lives there |
+| --- | --- |
+| Upper left | Native script, Markdown, notebook and manuscript editors |
+| Lower left | Actual R/Python console and integrated terminals, including installed AI CLIs |
+| Upper right | Native Variables view; live objects in the selected runtime, not a file index |
+| Lower right | Potr Files, Notes, Graph, Figures, Data, Tools; alternate native live Plots view |
+
+The Resources pane is independently scrollable and resizable using native IDE sashes. It provides folder breadcrumbs, local previews, note backlinks, compact graph controls, local project tools and a launcher for the full research lab. The full-screen dashboard remains available through Ctrl+Alt+Shift+P / Cmd+Alt+Shift+P. Use Potr: Show Live Plots in Output Pane to swap native plots into the lower right; use Potr: Show Research Resources to swap them back without closing your scripts or terminating a runtime. Positron may automatically raise a new native plot in its own Outputs container; the return-to-resources action restores the Session view. Use Potr: Restore Native Layout to return to the standard Stacked preset. No user layout settings are changed on activation; layout changes occur only on explicit commands.
+
+See [four-pane architecture and validation](docs/FOUR_PANE.md).
 
 ## Dashboard
 
