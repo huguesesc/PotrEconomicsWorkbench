@@ -256,6 +256,7 @@ async function run() {
     await vscode.commands.executeCommand("potr.openConsole");
     await click(resources,'#tabs [data-tab="graph"]');
     await capture("21-four-pane-final");
+    await openFile(root,"scripts/analysis.R");
     await click(resources,'#tabs [data-tab="links"]');
     await inspect(resources,".asset-header",r=>r.text.includes("analysis.R"),"Active editor asset");
     await inspect(resources,'[data-link="notes/Identification.md"]',r=>r.count===1,"Saved note links to active script");

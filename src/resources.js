@@ -151,6 +151,7 @@ class ResourceProvider{
         }else if(m.type==="sessions"){
           if(valid())await this.publishContext();
         }else if(m.type==="focusSession"){
+          if(typeof m.id!=="string")throw Error("Invalid terminal ID.");
           if(valid())this.sessions.focus(root,m.id);
         }else if(m.type==="summary"){
           const inv=this.inventory;if(!inv)throw Error("Refresh the workspace first.");

@@ -19,7 +19,7 @@
   }
   function open(id){post("open",{id});}
   function inspectLinks(id){linkTarget=id;followEditor=false;linkReport=null;changeTab("links");}
-  function loadLinks(){if(!state||!inventory)return;const id=followEditor?activeFile:linkTarget;if(!id||!inventory.files.some(f=>f.id===id)){linkReport=null;render();return;}linkExpected=++linkRequest;post("linkedAssets",{id,request:linkExpected});}
+  function loadLinks(){if(!state||!inventory)return;const id=followEditor?activeFile:linkTarget;if(!id||!inventory.files.some(f=>f.id===id)){linkExpected=++linkRequest;linkReport=null;render();return;}linkExpected=++linkRequest;post("linkedAssets",{id,request:linkExpected});}
   function request(id){
     expected=++sequence;preview=null;status("Reading local preview…");
     post("preview",{id,request:expected});
@@ -278,7 +278,7 @@
     }else if(m.type==="state"){
       const changed=state?.rootKey!==m.rootKey;
       inventory=m.inventory;state=M.restoreState(state||stored,m.rootKey,inventory.files);
-      if(changed){query=noteQuery=figureQuery=dataQuery="";preview=null;summary=null;selectedFigure=selectedData="";expected=++sequence;zoom={x:0,y:0,k:1};}
+      if(changed){activeFile=null;linkTarget="";linkReport=null;linkExpected=++linkRequest;sessionList=[];followEditor=true;query=noteQuery=figureQuery=dataQuery="";preview=null;summary=null;selectedFigure=selectedData="";expected=++sequence;zoom={x:0,y:0,k:1};}
       if(M.tabs.includes(m.preferredTab))state.tab=m.preferredTab;
       else if(preferred&&M.tabs.includes(preferred))state.tab=preferred;
       preferred=null;persist();render();status(inventory.files.length+" files · "+inventory.graph.nodes.length+" notes"+(inventory.truncated?" · bounded index":""));
