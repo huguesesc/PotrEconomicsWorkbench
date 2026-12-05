@@ -1,5 +1,6 @@
 "use strict";
 const fs=require("node:fs/promises"),path=require("node:path");
+const {buildAssetLinks}=require("./asset-links");
 const limitsDefault=Object.freeze({files:5000,entries:20000,depth:16,notes:600,noteBytes:524288,totalNoteBytes:25165824});
 const excluded=new Set(["node_modules","renv","venv","__pycache__"]);
 const imageTypes=Object.freeze({".png":"image/png",".jpg":"image/jpeg",".jpeg":"image/jpeg",".gif":"image/gif",".webp":"image/webp"});
@@ -90,7 +91,7 @@ async function scanWorkspace(root,overrides={}){
   if(truncated)warnings.push("Inventory is bounded: some files are not included. Native Explorer remains available.");
   if(skippedNotes)warnings.push(skippedNotes+" notes exceeded graph/read limits or were unreadable.");
   const counts={};for(const f of files)counts[f.kind]=(counts[f.kind]||0)+1;
-  return {name:path.basename(canonical),files,graph:buildGraph(notes),counts,warnings:warnings.slice(0,12),truncated,skippedNotes};
+  return {name:path.basename(canonical),files,graph:buildGraph(notes),assetLinks:buildAssetLinks(notes,files),counts,warnings:warnings.slice(0,12),truncated,skippedNotes};
 }
 function parseDelimited(text,delimiter=",",options={}){
   if(![",","\t"].includes(delimiter))throw Error("Unsupported delimiter.");
