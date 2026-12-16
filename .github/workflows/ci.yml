@@ -85,7 +85,7 @@ jobs:
                           'extension/src/layout.js', 'extension/src/resources.js', 'extension/media/resources-model.js',
                           'extension/media/resources.js', 'extension/media/resources.css', 'extension/src/asset-links.js', 'extension/src/sessions.js',
                           'extension/src/science.js', 'extension/src/toolkit.js', 'extension/media/coefficients.js',
-                          'extension/src/outputs.js', 'extension/src/run-dialog.js', 'extension/src/acp.js', 'extension/src/agent-ledger.js', 'extension/src/agent-providers.js', 'extension/src/missions.js',
+                          'extension/src/outputs.js', 'extension/src/run-dialog.js', 'extension/src/acp.js', 'extension/src/agent-ledger.js', 'extension/src/agent-providers.js', 'extension/src/missions.js', 'extension/src/workers.js',
                           'extension/src/science/duckdb_profile.py', 'extension/src/science/potr_estimates.py', 'extension/src/science/potr_estimates.R',
                           'extension/media/potr.svg', 'extension/readme.md'}
               assert required <= names, required - names
