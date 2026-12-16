@@ -123,6 +123,8 @@ async function workerBrief(root,id){
   if(!w.taskId)throw Error("No research task linked to this worker.");
   const task=await tasks.getTask(root,w.taskId);
   if(["done","cancelled"].includes(task.status))throw Error("Linked task is closed.");
-  return {id,taskId:w.taskId,revision:task.revision,provider:task.assignee,brief:(await tasks.taskBrief(root,w.taskId))+"\n## Independent worker\nBase commit: "+w.base+"\nBranch: "+w.branch+"\nWork only in this worker's checked-out files. Untracked/ignored inputs are not automatically copied. Do not edit the parent workspace, push or merge without explicit approval. Return proposed changes for review.\n"};
+  const brief=await tasks.taskBrief(root,w.taskId),after=await tasks.getTask(root,w.taskId);
+  if(after.revision!==task.revision)throw Error("Task changed while preparing the worker brief; review again.");
+  return {id,taskId:w.taskId,revision:task.revision,provider:task.assignee,brief:brief+"\n## Independent worker\nBase commit: "+w.base+"\nBranch: "+w.branch+"\nWork only in this worker's checked-out files. Untracked/ignored inputs are not automatically copied. Do not edit the parent workspace, push or merge without explicit approval. Return proposed changes for review.\n"};
 }
 module.exports={parseWorktrees,createWorker,inspectWorker,listWorkers,diffWorker,workerBrief};
