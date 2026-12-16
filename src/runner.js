@@ -92,7 +92,8 @@ async function startRun(root,request,options={}){
       if(!parseExperiment((await readBounded(note,524288)).toString("utf8"),experiment))throw Error("Selected file is not an experiment.");
     }
     const inputIds=[...new Set([script,...selected,...(experiment?[experiment]:[])])];
-    const outputIds=outputs.validateOutputs(request.outputs??[],inputIds);
+    const outputDeclarations=outputs.validateOutputs(request.outputs??[],inputIds);
+    const outputIds=outputs.expandOutputs(outputDeclarations,id,inputIds);
     const inputs=[];for(const input of inputIds)inputs.push(await hashInput(canonical,input));
     const outputBefore=await outputs.captureOutputs(canonical,outputIds,hashInput);
     if(outputBefore.some(o=>o.status==="unreadable"))throw Error("Cannot safely observe declared output before execution: "+outputBefore.find(o=>o.status==="unreadable").id);
@@ -101,7 +102,7 @@ async function startRun(root,request,options={}){
     const runs=await projectDir(canonical,[".potr","runs"],{create:true});
     dir=path.join(runs,id);await fsp.mkdir(dir,{mode:0o700});created=true;
     const args=[...program.prefix,file];
-    start={schemaVersion:1,id,started:new Date().toISOString(),script,experiment,tool:program.tool,command:program.command,args:[...program.prefix,script],runtimeVersion:version.value,inputs,outputs:outputIds,outputBefore,git,workingDirectory:".",platform:process.platform,provenanceScope:"Explicit selected input hashes before execution; not a hermetic snapshot. Runtime and script may access or modify additional files."};
+    start={schemaVersion:1,id,started:new Date().toISOString(),script,experiment,tool:program.tool,command:program.command,args:[...program.prefix,script],runtimeVersion:version.value,inputs,outputDeclarations,outputs:outputIds,outputBefore,git,workingDirectory:".",platform:process.platform,provenanceScope:"Explicit selected input hashes before execution; not a hermetic snapshot. Runtime and script may access or modify additional files."};
     await writeRecord(dir,"start.json",start);
     fdOut=fs.openSync(path.join(dir,"stdout.log"),"wx",0o600);fdErr=fs.openSync(path.join(dir,"stderr.log"),"wx",0o600);
     let cancelRequested=false,finished=false,launchError=null,loggingError=null;

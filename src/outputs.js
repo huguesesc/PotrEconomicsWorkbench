@@ -13,6 +13,12 @@ function validateOutputs(values=[],inputs=[]){
   for(const a of values)for(const b of values)if(a!==b&&b.toLowerCase().startsWith(a.toLowerCase()+"/"))throw Error("Output declarations must be files, not nested file/directory conflicts.");
   return [...values];
 }
+function expandOutputs(values,runId,inputs=[]){
+  if(!/^run-[0-9TZ]+-[0-9a-f]{12}$/.test(runId))throw Error("Invalid run ID for output expansion.");
+  const declarations=validateOutputs(values,inputs);
+  const expanded=declarations.map(id=>id.split("/").map(part=>{if(part==="{run_id}")return runId;if(part.includes("{run_id}"))throw Error("Use {run_id} as a complete path component.");return part;}).join("/"));
+  return validateOutputs(expanded,inputs);
+}
 async function capture(root,id,hash){
   const parts=safeRelative(id);
   try{
@@ -65,4 +71,4 @@ async function verifyOutputs(root,record,hash){
   });
   return {id:start.id,available:true,allMatch:items.every(x=>x.status==="match"),items,notice};
 }
-module.exports={MAX_OUTPUTS,MAX_BYTES,validateOutputs,captureOutputs,compareCaptured,verifyOutputs};
+module.exports={MAX_OUTPUTS,MAX_BYTES,validateOutputs,expandOutputs,captureOutputs,compareCaptured,verifyOutputs};

@@ -319,9 +319,9 @@
     main.append(el("p","muted","Launch directory is not the current shell directory. Native terminal restoration is managed by the host. A terminal's presence does not establish that an AI provider is running or authenticated."));
   }
 
-  function loadRuns(){
+  function loadRuns(refreshDetail=true){
     ledgerExpected=++runSeq;post("runLedger",{request:ledgerExpected});
-    if(runSelected)loadRun(runSelected);
+    if(refreshDetail&&runSelected)loadRun(runSelected);
   }
   function loadRun(id){
     runSelected=id;runAudit=null;auditExpected=++runSeq;
@@ -418,7 +418,7 @@
       if(M.tabs.includes(m.preferredTab))state.tab=m.preferredTab;
       else if(preferred&&M.tabs.includes(preferred))state.tab=preferred;
       preferred=null;persist();render();status(inventory.files.length+" files · "+inventory.graph.nodes.length+" notes"+(inventory.truncated?" · bounded index":""));
-      if(state.tab==="tools"){post("summary");if(runsView)loadRuns();}if(state.tab==="links")loadLinks();if(state.tab==="sessions")post("sessions");
+      if(state.tab==="tools"){post("summary");if(runsView)loadRuns(false);}if(state.tab==="links")loadLinks();if(state.tab==="sessions")post("sessions");
     }else if(m.type==="selectTab")changeTab(m.tab);
     else if(m.type==="preview"&&m.request===expected){preview={kind:m.kind,preview:m.preview};render();status("Local preview ready");}
     else if(m.type==="summary"){summary=m.summary;if(state?.tab==="tools")render();}

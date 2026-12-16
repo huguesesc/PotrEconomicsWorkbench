@@ -300,7 +300,7 @@ async function run() {
     const outputRun=await require("../src/runner").startRun(root,{script:"scripts/output-smoke.py",outputs:["outputs/verified.txt","outputs/absent.txt"]});
     const outputFinish=await outputRun.done;
     assert.equal(outputFinish.outputs[0].change,"produced");assert.equal(outputFinish.outputs[1].change,"missing");
-    await click(resources,"button","Back to tools");
+    await click(resources,"button","Back to workspace");
     await click(resources,"button","Tracked runs");
     await inspect(resources,'[data-run="'+outputRun.id+'"]',r=>r.count===1,"Tracked output run");
     await click(resources,'[data-run="'+outputRun.id+'"] button',"Inspect");
