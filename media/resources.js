@@ -7,6 +7,7 @@
   let zoom={x:0,y:0,k:1},preferred=null;
   let profile=null,profileSequence=0,profileExpected=0,profileId="",figureMode="saved",estimateFiles=[],estimateChoice="",estimateResult=null,estimateTerm="",estimateSequence=0,estimateExpected=0,toolkitView=false,toolCatalog=null,skillPreview=null,installResults=[];
   let activeFile=null,linkTarget="",linkReport=null,linkRequest=0,linkExpected=0,followEditor=true,sessionList=[];
+  let runsView=false,runLedger=null,runLock=null,runRecord=null,runAudit=null,runSelected="",runScript="",runSeq=0,ledgerExpected=0,recordExpected=0,auditExpected=0;
   const post=(type,props={})=>vscode.postMessage({type,...props});
   function el(tag,cls,text){const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=String(text);return node;}
   function add(parent,...children){parent.append(...children);return parent;}
@@ -14,7 +15,7 @@
   function status(text,error=false){$("status").textContent=text;$("status").classList.toggle("error",error);}
   function search(label,value,change){const i=el("input","search");i.type="search";i.placeholder=label;i.setAttribute("aria-label",label);i.value=value;i.addEventListener("input",()=>change(i.value));return i;}
   function persist(){if(state){stored={...state};vscode.setState(stored);}}
-  function changeTab(tab){if(!M.tabs.includes(tab))return;preferred=tab;if(!state)return;state.tab=tab;persist();render();if(tab==="tools")post("summary");if(tab==="sessions")post("sessions");if(tab==="links")loadLinks();}
+  function changeTab(tab){if(!M.tabs.includes(tab))return;preferred=tab;if(!state)return;state.tab=tab;persist();render();if(tab==="tools"){post("summary");if(runsView)loadRuns();}if(tab==="sessions")post("sessions");if(tab==="links")loadLinks();}
   function selectNote(id,tab){
     state.selectedNote=id;zoom={x:0,y:0,k:1};if(tab)state.tab=tab;persist();render();
   }
@@ -318,7 +319,71 @@
     main.append(el("p","muted","Launch directory is not the current shell directory. Native terminal restoration is managed by the host. A terminal's presence does not establish that an AI provider is running or authenticated."));
   }
 
+  function loadRuns(refreshDetail=true){
+    ledgerExpected=++runSeq;post("runLedger",{request:ledgerExpected});
+    if(refreshDetail&&runSelected)loadRun(runSelected);
+  }
+  function loadRun(id){
+    runSelected=id;runAudit=null;auditExpected=++runSeq;
+    recordExpected=++runSeq;post("runRecord",{id,request:recordExpected});
+  }
+  function runRecords(){
+    const s=section("Tracked runs","Local execution records, independent of the interactive console. Output observations are not proof of scientific validity.");
+    const actions=el("div","toolbar");add(actions,button("Back to tools",()=>{runsView=false;render();}),button("Refresh runs",loadRuns));s.append(actions);
+    const picker=el("select","select");picker.setAttribute("aria-label","Tracked script");
+    const empty=el("option","","Choose a script or manuscript…");empty.value="";picker.append(empty);
+    const scripts=inventory.files.filter(f=>/\.(r|py|qmd|tex)$/i.test(f.id));
+    for(const f of scripts){const o=el("option","",f.id);o.value=f.id;picker.append(o);}
+    if(!runScript&&scripts.some(f=>f.id===activeFile))runScript=activeFile;
+    picker.value=scripts.some(f=>f.id===runScript)?runScript:"";
+    const launch=button("Prepare tracked run",()=>post("prepareDockedRun",{id:runScript}),"primary");
+    launch.disabled=!picker.value||!!runLock;picker.addEventListener("change",()=>{runScript=picker.value;launch.disabled=!runScript||!!runLock;});
+    add(s,picker,launch);
+    if(runLock)s.append(el("p","notice","Project run lock held: "+runLock.runId+". Refresh after completion."));
+    main.append(s);
+    const list=section("Recent runs");
+    for(const r of (runLedger?.items||[]).slice(0,30)){
+      const row=el("div","file-row dock-run-row");row.dataset.run=r.id;
+      const info=el("div","file-content");add(info,el("strong","path",r.script),el("small","muted",r.status+" · "+r.inputs+" inputs · "+r.declaredOutputs+" outputs"),el("small","muted",r.started));
+      add(row,info,button("Inspect",()=>{runRecord=null;loadRun(r.id);render();}));list.append(row);
+    }
+    if(!runLedger?.items?.length)list.append(blank(runLedger?"No tracked runs.":"Loading run ledger…"));
+    if(runLedger?.items?.length>30)list.append(el("p","muted","Showing latest 30; the full dashboard has more."));
+    for(const w of runLedger?.warnings||[])list.append(el("p","notice",w));main.append(list);
+    if(!runRecord||runRecord.start.id!==runSelected)return;
+    const r=runRecord,d=section("Run detail",r.start.id);d.classList.add("dock-run-detail");
+    add(d,el("strong","path",r.start.script),el("p","muted",r.status+" · "+(r.start.runtimeVersion||"runtime unknown")));
+    const buttons=el("div","toolbar");
+    for(const [name,label] of [["stdout.log","Stdout"],["stderr.log","Stderr"],["start.json","Start"],...(r.finish?[["finish.json","Finish"]]:[])])buttons.append(button(label,()=>post("openRunLog",{id:runSelected,name})));
+    const verify=button("Verify inputs & outputs",()=>{runAudit=null;auditExpected=++runSeq;post("verifyRunRecord",{id:runSelected,request:auditExpected});},"primary");
+    buttons.append(verify);d.append(buttons);
+    d.append(el("h4","","Declared inputs ("+r.start.inputs.length+")"));
+    for(const f of r.start.inputs)d.append(el("p","path",f.id));
+    d.append(el("h4","","Declared outputs ("+(r.start.outputs?.length||0)+")"));
+    if(!r.start.outputs?.length)d.append(el("p","muted","No outputs were declared for this run."));
+    for(const id of r.start.outputs||[]){
+      const record=r.finish?.outputs?.find(x=>x.id===id),row=el("div","file-row output-observation");row.dataset.output=id;
+      const info=el("div","file-content");add(info,el("strong","path",id),el("small","muted",record?record.change:"No completed capture"));
+      row.append(info);
+      if(inventory.files.some(f=>f.id===id))row.append(button("Open current",()=>open(id)));
+      d.append(row);
+    }
+    if(r.finish?.outputCaptureError)d.append(el("p","notice","Output capture incomplete: "+r.finish.outputCaptureError));
+    main.append(d);
+    if(runAudit?.inputs.id===runSelected){
+      const audit=section("Current verification");audit.classList.add("dock-run-audit");
+      audit.append(el("p","",runAudit.inputs.allMatch?"All declared inputs match":"Input drift or unavailable files"));
+      for(const f of runAudit.inputs.inputs)audit.append(el("p","path",f.status+" · "+f.id));
+      audit.append(el("h4","","Outputs"));
+      const o=runAudit.outputs;
+      audit.append(el("p","",o.available?(o.allMatch?"All recorded outputs match":"Output mismatch or unavailable files"):o.reason));
+      for(const f of o.items)audit.append(el("p","path",f.status+" · "+f.id));
+      audit.append(el("p","notice",o.notice));main.append(audit);
+    }
+  }
+
   function tools(){
+    if(runsView){runRecords();return;}
     if(toolkitView){toolkit();return;}
     const s=section("Research workspace","Open the larger lab only when you need it.");
     const grid=el("div","metrics"),counts=inventory.counts;
@@ -326,6 +391,7 @@
     if(summary)add(grid,detail("Experiments",summary.experiments),detail("Tracked runs",summary.runs),detail("Tasks",summary.tasks));s.append(grid);
     const controls=el("div","tool-grid");
     for(const [name,action,style] of [["Research dashboard","dashboard","primary"],["New experiment","newExperiment",""],["New note","newNote",""],["AI terminal","agent",""],["Project shell","shell",""],["Scientific console","console",""],["Live plots","livePlots",""],["Variables","variables",""],["Native Explorer","explorer",""],["Restore native layout","restore",""]])controls.append(button(name,()=>post(action),style));
+    controls.append(button("Tracked runs",()=>{runsView=true;render();loadRuns();},"primary"));
     controls.append(button("Scientific toolkit",()=>{toolkitView=true;render();post("toolkit");},"primary"));
     s.append(controls);main.append(s);
     if(inventory.warnings.length||summary?.warnings?.length){const notices=section("Index notices");[...inventory.warnings,...(summary?.warnings||[])].slice(0,10).forEach(w=>notices.append(el("p","notice",w)));main.append(notices);}
@@ -344,15 +410,15 @@
     else if(m.type==="error")status(m.message,true);
     else if(m.type==="notice")status(m.message);
     else if(m.type==="reset"||m.type==="noProject"){
-      inventory=null;state=null;preview=null;summary=null;profile=null;profileId="";profileExpected=++profileSequence;estimateFiles=[];estimateChoice="";estimateResult=null;estimateExpected=++estimateSequence;figureMode="saved";toolkitView=false;skillPreview=null;installResults=[];expected=++sequence;preferred=null;activeFile=null;linkTarget="";linkReport=null;linkExpected=++linkRequest;sessionList=[];followEditor=true;$("project").textContent="Choose a project";status("Choose an open project.");render();
+      runsView=false;runLedger=null;runLock=null;runRecord=null;runAudit=null;runSelected=runScript="";ledgerExpected=recordExpected=auditExpected=++runSeq;inventory=null;state=null;preview=null;summary=null;profile=null;profileId="";profileExpected=++profileSequence;estimateFiles=[];estimateChoice="";estimateResult=null;estimateExpected=++estimateSequence;figureMode="saved";toolkitView=false;skillPreview=null;installResults=[];expected=++sequence;preferred=null;activeFile=null;linkTarget="";linkReport=null;linkExpected=++linkRequest;sessionList=[];followEditor=true;$("project").textContent="Choose a project";status("Choose an open project.");render();
     }else if(m.type==="state"){
       const changed=state?.rootKey!==m.rootKey;
       inventory=m.inventory;state=M.restoreState(state||stored,m.rootKey,inventory.files);
-      if(changed){profile=null;profileId="";profileExpected=++profileSequence;estimateFiles=[];estimateChoice="";estimateResult=null;estimateExpected=++estimateSequence;figureMode="saved";toolkitView=false;skillPreview=null;installResults=[];activeFile=null;linkTarget="";linkReport=null;linkExpected=++linkRequest;sessionList=[];followEditor=true;query=noteQuery=figureQuery=dataQuery="";preview=null;summary=null;selectedFigure=selectedData="";expected=++sequence;zoom={x:0,y:0,k:1};}
+      if(changed){runsView=false;runLedger=null;runLock=null;runRecord=null;runAudit=null;runSelected=runScript="";ledgerExpected=recordExpected=auditExpected=++runSeq;profile=null;profileId="";profileExpected=++profileSequence;estimateFiles=[];estimateChoice="";estimateResult=null;estimateExpected=++estimateSequence;figureMode="saved";toolkitView=false;skillPreview=null;installResults=[];activeFile=null;linkTarget="";linkReport=null;linkExpected=++linkRequest;sessionList=[];followEditor=true;query=noteQuery=figureQuery=dataQuery="";preview=null;summary=null;selectedFigure=selectedData="";expected=++sequence;zoom={x:0,y:0,k:1};}
       if(M.tabs.includes(m.preferredTab))state.tab=m.preferredTab;
       else if(preferred&&M.tabs.includes(preferred))state.tab=preferred;
       preferred=null;persist();render();status(inventory.files.length+" files · "+inventory.graph.nodes.length+" notes"+(inventory.truncated?" · bounded index":""));
-      if(state.tab==="tools")post("summary");if(state.tab==="links")loadLinks();if(state.tab==="sessions")post("sessions");
+      if(state.tab==="tools"){post("summary");if(runsView)loadRuns(false);}if(state.tab==="links")loadLinks();if(state.tab==="sessions")post("sessions");
     }else if(m.type==="selectTab")changeTab(m.tab);
     else if(m.type==="preview"&&m.request===expected){preview={kind:m.kind,preview:m.preview};render();status("Local preview ready");}
     else if(m.type==="summary"){summary=m.summary;if(state?.tab==="tools")render();}
@@ -360,6 +426,10 @@
     else if(m.type==="linkedAssets"&&m.request===linkExpected){linkReport=m.result;if(state?.tab==="links")render();}
     else if(m.type==="profileResult"&&m.request===profileExpected){profile=m.profile;if(state?.tab==="data")render();status("Local dataset profile ready");}
     else if(m.type==="coefficientResults"&&m.request===estimateExpected){estimateResult=m.comparison;if(state?.tab==="figures")render();status("Supplied coefficient tables loaded");}
+    else if(m.type==="runLedger"&&m.request===ledgerExpected){runLedger=m.ledger;runLock=m.lock;if(state?.tab==="tools"&&runsView)render();}
+    else if(m.type==="runRecord"&&m.request===recordExpected){runRecord=m.record;if(state?.tab==="tools"&&runsView)render();}
+    else if(m.type==="runAudit"&&m.request===auditExpected){runAudit={inputs:m.inputs,outputs:m.outputs};if(state?.tab==="tools"&&runsView)render();}
+    else if(m.type==="runChanged"&&runsView){runSelected=m.id;loadRuns();}
     else if(m.type==="toolkit"){toolCatalog=m.catalog;if(state?.tab==="tools"&&toolkitView)render();}
     else if(m.type==="skillPreview"){skillPreview=m.skill;if(state?.tab==="tools"&&toolkitView)render();}
     else if(m.type==="toolkitInstall"){installResults=m.installed;if(state?.tab==="tools"&&toolkitView)render();status("Local installation complete; existing files preserved.");}

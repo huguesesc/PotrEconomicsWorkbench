@@ -295,6 +295,20 @@ async function run() {
     await inspect(resources,".skill-text",r=>r.text.includes("## Procedure"),"Reviewed skill content rendered");
     await capture("26-research-toolkit");
     await record("scientific-toolkit","Original skill and GitHub source catalog rendered; no third-party skill or agent executed");
+    // Real output observations and verification in the docked workspace.
+    await fs.writeFile(path.join(root,"scripts","output-smoke.py"),"from pathlib import Path\nPath('outputs/verified.txt').write_text('synthetic result',encoding='utf-8')\n");
+    const outputRun=await require("../src/runner").startRun(root,{script:"scripts/output-smoke.py",outputs:["outputs/verified.txt","outputs/absent.txt"]});
+    const outputFinish=await outputRun.done;
+    assert.equal(outputFinish.outputs[0].change,"produced");assert.equal(outputFinish.outputs[1].change,"missing");
+    await click(resources,"button","Back to workspace");
+    await click(resources,"button","Tracked runs");
+    await inspect(resources,'[data-run="'+outputRun.id+'"]',r=>r.count===1,"Tracked output run");
+    await click(resources,'[data-run="'+outputRun.id+'"] button',"Inspect");
+    await inspect(resources,'[data-output="outputs/verified.txt"]',r=>r.text.includes("produced"),"Actual output capture");
+    await click(resources,"button","Verify inputs & outputs");
+    await inspect(resources,".dock-run-audit",r=>r.text.includes("match · outputs/verified.txt")&&r.text.includes("not-recorded · outputs/absent.txt"),"Actual output verification");
+    await capture("27-output-provenance");
+    await record("output-provenance","Actual produced and missing output observations and current verification displayed in docked workspace");
     await fs.writeFile(path.join(output,"COMPLETE.txt"),"Desktop smoke checks passed. No provider credentials or personal data used.\n");
   } catch(error) {
     try { await capture("99-failure"); } catch (_) {}

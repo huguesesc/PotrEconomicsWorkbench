@@ -1,7 +1,8 @@
 "use strict";
 const vscode=require("vscode"),crypto=require("node:crypto");
 const {scanWorkspace,resolveFile,previewTable,previewFigure}=require("./workspace");
-const {listRuns}=require("./runner"),{listTasks}=require("./tasks");
+const runner=require("./runner"),{listRuns}=runner,{listTasks}=require("./tasks");
+const {verifyRun}=require("./audit"),{prepareRun}=require("./run-dialog");
 const {listExperiments,compareEstimates}=require("./research");
 const {profileDataset,installScientificKit}=require("./science");
 const toolkit=require("./toolkit");
@@ -189,6 +190,43 @@ class ResourceProvider{
         }else if(m.type==="focusSession"){
           if(typeof m.id!=="string")throw Error("Invalid terminal ID.");
           if(valid())this.sessions.focus(root,m.id);
+        }else if(m.type==="runLedger"){
+          const request=m.request;
+          if(!Number.isSafeInteger(request)||request<1)throw Error("Invalid run request.");
+          const [ledger,lock]=await Promise.all([runner.listRuns(root),runner.inspectLock(root)]);
+          if(valid())await this.send({type:"runLedger",ledger,lock,request});
+        }else if(m.type==="runRecord"||m.type==="verifyRunRecord"){
+          const request=m.request;if(!Number.isSafeInteger(request)||request<1)throw Error("Invalid run request.");
+          const id=m.id;if(typeof id!=="string")throw Error("Invalid run ID.");
+          if(m.type==="runRecord"){
+            const record=await runner.getRun(root,id);
+            if(valid())await this.send({type:"runRecord",record,request});
+          }else{
+            const inputs=await verifyRun(root,id),outputs=await runner.verifyRunOutputs(root,id);
+            if(valid())await this.send({type:"runAudit",inputs,outputs,request});
+          }
+        }else if(m.type==="openRunLog"){
+          if(typeof m.id!=="string")throw Error("Invalid run ID.");
+          const file=await runner.runArtifact(root,m.id,m.name);
+          if(valid())await vscode.commands.executeCommand("vscode.open",vscode.Uri.file(file));
+        }else if(m.type==="prepareDockedRun"){
+          const inv=this.inventory;if(!inv)throw Error("Refresh the workspace first.");
+          const script=this.indexed(m.id);
+          const experiments=await listExperiments(root,inv);
+          if(!valid())return;
+          const exp=experiments.items.length?await vscode.window.showQuickPick([{label:"(No experiment)",id:null},...experiments.items.map(e=>({label:e.title,description:e.id,id:e.id}))],{placeHolder:"Link an experiment (optional)"}):{id:null};
+          if(!exp||!valid())return;
+          const prepared=await prepareRun({root,script,experiment:exp.id,inventory:inv,isCurrent:valid});
+          if(!prepared||!valid())return;
+          await this.send({type:"notice",message:"Preparing tracked execution…"});
+          const result=await runner.startRun(root,prepared,{onFinish:async finish=>{
+            if(valid()){
+              await this.send({type:"notice",message:"Run "+finish.status+(finish.persisted?"":" · record not saved")+(finish.lockReleased?"":" · lock not released")});
+              this.invalidate();
+              await this.send({type:"runChanged",id:finish.id});
+            }
+          }});
+          if(valid())await this.send({type:"runChanged",id:result.id});
         }else if(m.type==="summary"){
           const inv=this.inventory;if(!inv)throw Error("Refresh the workspace first.");
           const [tasks,runs,experiments]=await Promise.all([listTasks(root),listRuns(root),listExperiments(root,inv)]);

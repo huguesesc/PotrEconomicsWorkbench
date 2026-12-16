@@ -1,6 +1,7 @@
 "use strict";
 const vscode=require("vscode"),path=require("node:path");
 const research=require("./research"),runner=require("./runner"),library=require("./library"),{resolveFile}=require("./workspace");
+const {prepareRun}=require("./run-dialog");
 function createLab({root,send,refresh,inventory,indexed,onChange}){
   let snapshot={experiments:[],runs:[],dependencies:[],warnings:[]},zotero=null,bib=null,consented=false;
   async function load(inv){
@@ -33,17 +34,11 @@ function createLab({root,send,refresh,inventory,indexed,onChange}){
   }
   const handlers={
     async trackedRun(m){
-      const script=indexed(m.id),experiment=selectedExperiment(m.experiment),program=runner.commandFor(script);
-      const file=await resolveFile(root,script);
-      if(vscode.workspace.textDocuments.some(d=>d.uri.scheme==="file"&&d.uri.fsPath===file&&d.isDirty))throw Error("Save the script or manuscript before a tracked run.");
-      const chosen=await chooseFiles(f=>f.id!==script&&f.id!==experiment&&["data","script","metadata","bibliography","note","manuscript"].includes(f.kind),"Optional: select input datasets, scripts and lockfiles to hash (up to 20). Confirm with Enter.");
-      if(chosen===undefined)return;
-      if(chosen.length>20)throw Error("Select no more than 20 input files.");
-      const ids=chosen.map(f=>indexed(f.id));
-      const confirmation=await vscode.window.showWarningMessage("Run "+script+" using "+program.command+"? Potr records local stdout/stderr and selected hashes in .potr/runs. This is not a sandbox: code/rendering may modify files, execute additional code or access the network. Existing repositories should ignore .potr/ if logs must remain private.",{modal:true},"Start tracked run");
-      if(confirmation!=="Start tracked run")return;
+      const script=indexed(m.id),experiment=selectedExperiment(m.experiment);
+      const request=await prepareRun({root,script,experiment,inventory:inventory()});
+      if(!request)return;
       await send({type:"notice",message:"Preparing tracked run: hashing selected inputs and checking interpreter…"});
-      const result=await runner.startRun(root,{script,experiment,inputs:ids},{onFinish:async finish=>{
+      const result=await runner.startRun(root,request,{onFinish:async finish=>{
         await send({type:"notice",message:"Run "+finish.id+" · "+finish.status+(finish.persisted?"":" · finish record could not be saved")+(finish.lockReleased?"":" · lock release failed; inspect before retrying")});
         await refresh();await publishState();
       }});
@@ -51,6 +46,7 @@ function createLab({root,send,refresh,inventory,indexed,onChange}){
       await publishState();
     },
     async inspectRun(m){const id=selectedRun(m.id);if(!id)throw Error("Select a run.");await send({type:"runDetails",record:await runner.getRun(root,id)});},
+    async verifyRunOutputs(m){const id=selectedRun(m.id);if(!id)throw Error("Select a run.");await send({type:"outputVerification",report:await runner.verifyRunOutputs(root,id)});},
     async openRunArtifact(m){const id=selectedRun(m.id);if(!id)throw Error("Select a run.");await open(await runner.runArtifact(root,id,m.name));},
     async cancelRun(m){
       const id=selectedRun(m.id);if(!id)throw Error("Select a running run.");

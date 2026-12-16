@@ -3,6 +3,7 @@ const fs=require("node:fs"),fsp=require("node:fs/promises"),path=require("node:p
 const {spawn,execFile}=require("node:child_process"),{promisify}=require("node:util");
 const {resolveFile}=require("./workspace"),{projectDir,uniqueId,readBounded,parseExperiment}=require("./research");
 const {acquireLock,releaseLock,inspectLock}=require("./run-lock");
+const outputs=require("./outputs");
 const exec=promisify(execFile), active=new Map(), reserved=new Set();
 const LOG_LIMIT=2*1024*1024;
 const runIdPattern=/^run-[0-9TZ]+-[0-9a-f]{12}$/;
@@ -30,9 +31,11 @@ async function gitState(root){
     return {commit:commit.value,dirty:!!stdout.trim()};
   }catch{return {commit:commit.value,dirty:null};}
 }
-async function hashInput(root,id){
+async function hashInput(root,id,maxBytes=Infinity){
   const file=await resolveFile(root,id),before=await fsp.stat(file),digest=crypto.createHash("sha256");
-  for await(const chunk of fs.createReadStream(file))digest.update(chunk);
+  if(before.size>maxBytes)throw Error("File exceeds hash limit: "+id);
+  let bytes=0;for await(const chunk of fs.createReadStream(file)){bytes+=chunk.length;if(bytes>maxBytes)throw Error("File exceeds hash limit: "+id);digest.update(chunk);}
+  if(bytes!==before.size)throw Error("File size changed while hashing: "+id);
   const after=await fsp.stat(file);
   if(before.size!==after.size||before.mtimeMs!==after.mtimeMs||before.ino!==after.ino)throw Error("Input changed while hashing: "+id);
   return {id,bytes:before.size,modified:before.mtime.toISOString(),sha256:digest.digest("hex")};
@@ -60,7 +63,7 @@ async function listRuns(root){
   for(const e of entries.slice(0,200)){
     try{
       const r=await getRun(root,e.name),s=r.start,f=r.finish;
-      items.push({id:s.id,script:s.script,experiment:s.experiment||null,tool:s.tool,started:s.started,status:r.status,finished:f?.finished||null,exitCode:f?.exitCode??null,inputs:s.inputs.length,git:s.git?.commit||null,dirty:s.git?.dirty??null,logTruncated:!!(f?.stdoutTruncated||f?.stderrTruncated)});
+      items.push({id:s.id,script:s.script,experiment:s.experiment||null,tool:s.tool,started:s.started,status:r.status,finished:f?.finished||null,exitCode:f?.exitCode??null,inputs:s.inputs.length,declaredOutputs:Array.isArray(s.outputs)?s.outputs.length:0,git:s.git?.commit||null,dirty:s.git?.dirty??null,logTruncated:!!(f?.stdoutTruncated||f?.stderrTruncated)});
     }catch{warnings.push("Unreadable run: "+e.name);}
   }
   if(entries.length>200)warnings.push("Showing latest 200 run records.");
@@ -89,13 +92,17 @@ async function startRun(root,request,options={}){
       if(!parseExperiment((await readBounded(note,524288)).toString("utf8"),experiment))throw Error("Selected file is not an experiment.");
     }
     const inputIds=[...new Set([script,...selected,...(experiment?[experiment]:[])])];
+    const outputDeclarations=outputs.validateOutputs(request.outputs??[],inputIds);
+    const outputIds=outputs.expandOutputs(outputDeclarations,id,inputIds);
     const inputs=[];for(const input of inputIds)inputs.push(await hashInput(canonical,input));
+    const outputBefore=await outputs.captureOutputs(canonical,outputIds,hashInput);
+    if(outputBefore.some(o=>o.status==="unreadable"))throw Error("Cannot safely observe declared output before execution: "+outputBefore.find(o=>o.status==="unreadable").id);
     const [git,version]=await Promise.all([gitState(canonical),probe(program.command,program.tool==="LaTeX"?["-v"]:["--version"],canonical)]);
     if(!version.available)throw Error(program.command+" unavailable: "+version.value+". Install/configure it separately; Potr never installs dependencies.");
     const runs=await projectDir(canonical,[".potr","runs"],{create:true});
     dir=path.join(runs,id);await fsp.mkdir(dir,{mode:0o700});created=true;
     const args=[...program.prefix,file];
-    start={schemaVersion:1,id,started:new Date().toISOString(),script,experiment,tool:program.tool,command:program.command,args:[...program.prefix,script],runtimeVersion:version.value,inputs,git,workingDirectory:".",platform:process.platform,provenanceScope:"Explicit selected input hashes before execution; not a hermetic snapshot. Runtime and script may access or modify additional files."};
+    start={schemaVersion:1,id,started:new Date().toISOString(),script,experiment,tool:program.tool,command:program.command,args:[...program.prefix,script],runtimeVersion:version.value,inputs,outputDeclarations,outputs:outputIds,outputBefore,git,workingDirectory:".",platform:process.platform,provenanceScope:"Explicit selected input hashes before execution; not a hermetic snapshot. Runtime and script may access or modify additional files."};
     await writeRecord(dir,"start.json",start);
     fdOut=fs.openSync(path.join(dir,"stdout.log"),"wx",0o600);fdErr=fs.openSync(path.join(dir,"stderr.log"),"wx",0o600);
     let cancelRequested=false,finished=false,launchError=null,loggingError=null;
@@ -116,6 +123,8 @@ async function startRun(root,request,options={}){
         for(const s of Object.values(streams)){try{fs.closeSync(s.fd);}catch{}}
         const status=launchError?"launch-error":cancelRequested?"cancelled":code===0&&!loggingError?"succeeded":"failed";
         const finish={schemaVersion:1,id,finished:new Date().toISOString(),status,exitCode:code,signal:signal||null,launchError,loggingError,stdoutTruncated:streams.stdout.truncated,stderrTruncated:streams.stderr.truncated,stdoutBytes:streams.stdout.written,stderrBytes:streams.stderr.written,cancellationScope:cancelRequested?"Direct process signal only; descendants may continue.":null};
+        try{finish.outputs=outputs.compareCaptured(outputBefore,await outputs.captureOutputs(canonical,outputIds,hashInput));}
+        catch(e){finish.outputCaptureError=String(e.message).slice(0,240);}
         let persisted=true;
         try{await writeRecord(dir,"finish.json",finish);}catch(e){persisted=false;finish.persistenceError=e.message;}
         let lockReleased=true;
@@ -141,4 +150,5 @@ async function cancelRun(root,id){
   return true;
 }
 function cancelAll(){for(const control of active.values())try{control.cancel();}catch{}}
-module.exports={commandFor,toolVersions,hashInput,startRun,listRuns,getRun,runArtifact,cancelRun,cancelAll,inspectLock};
+async function verifyRunOutputs(root,id){return outputs.verifyOutputs(root,await getRun(root,id),hashInput);}
+module.exports={verifyRunOutputs,commandFor,toolVersions,hashInput,startRun,listRuns,getRun,runArtifact,cancelRun,cancelAll,inspectLock};

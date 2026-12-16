@@ -248,6 +248,7 @@
     box.append(el("p","notice",report.notice));return box;
   }
 
+  let outputVerification=null;
   function researchLab(){
     const intro=section("Research laboratory","Experiments, executed specifications, reproducibility records and handoffs. Process success is not scientific validation.");
     const actions=el("div","quick-actions");add(actions,button("+ Experiment",()=>post("newExperiment"),"primary"),button("Compare estimate CSVs",()=>post("compareEstimates")),button("New agent handoff",()=>post("newHandoff",{experiment:labExperiment||null,runId:labRun||null})),button("Refresh ledger",()=>post("refresh")));intro.append(actions);main.append(intro);
@@ -279,9 +280,13 @@
       const s=runDetails.start,f=runDetails.finish,d=section("Run detail",s.id);
       add(d,el("h3","",s.script),pill(runDetails.status),el("p","muted break",s.runtimeVersion||"Runtime version unavailable"),el("p","muted break","Git: "+(s.git?.commit||"not available")+" · "+(s.git?.dirty===true?"dirty working tree":s.git?.dirty===false?"clean at start":"working-tree state unknown")));
       if(f)add(d,el("p","muted","Exit: "+String(f.exitCode??"none")+" · "+(f.finished||"")+" · "+(f.stdoutTruncated||f.stderrTruncated?"logs truncated":"logs within capture bound")));
-      const files=el("div","quick-actions");for(const [name,label] of [["start.json","Start record"],["stdout.log","Stdout"],["stderr.log","Stderr"],...(f?[["finish.json","Finish record"]]:[])])files.append(button(label,()=>post("openRunArtifact",{id:s.id,name})));files.append(button("Verify declared inputs",()=>post("verifyRun",{id:s.id}),"primary"));d.append(files);
+      const files=el("div","quick-actions");for(const [name,label] of [["start.json","Start record"],["stdout.log","Stdout"],["stderr.log","Stderr"],...(f?[["finish.json","Finish record"]]:[])])files.append(button(label,()=>post("openRunArtifact",{id:s.id,name})));files.append(button("Verify declared inputs",()=>post("verifyRun",{id:s.id}),"primary"));files.append(button("Verify declared outputs",()=>post("verifyRunOutputs",{id:s.id})));d.append(files);
       d.append(el("h3","","Declared inputs · SHA-256"));
       for(const input of s.inputs){const row=el("div","hash-row");add(row,el("span","break",input.id),el("code","break",input.sha256));d.append(row);}
+      d.append(el("h3","","Declared outputs ("+(s.outputs?.length||0)+")"));
+      for(const id of s.outputs||[]){const result=f?.outputs?.find(x=>x.id===id);d.append(el("p","break",id+" · "+(result?.change||"No completed capture")));}
+      if(f?.outputCaptureError)d.append(el("p","notice",f.outputCaptureError));
+      if(outputVerification?.id===s.id){d.append(el("p","muted",outputVerification.available?(outputVerification.allMatch?"All recorded outputs match":"Output mismatch or unavailable files"):outputVerification.reason));for(const item of outputVerification.items)d.append(el("p","break",item.status+" · "+item.id));d.append(el("p","notice",outputVerification.notice));}
       d.append(el("p","notice",s.provenanceScope||"Recorded inputs only."));main.append(d);
       if(runVerification?.id===s.id)main.append(verificationPanel(runVerification));
     }
@@ -370,9 +375,10 @@
     else if(m.type==="error")status(m.message,true);
     else if(m.type==="notice")status(m.message);
     else if(m.type==="lab"){lab=m.lab;if(tab==="lab"||tab==="home"||tab==="environment")render();}
-    else if(m.type==="runDetails"){runDetails=m.record;runVerification=null;if(tab==="lab")render();}
+    else if(m.type==="runDetails"){runDetails=m.record;runVerification=null;outputVerification=null;if(tab==="lab")render();}
     else if(m.type==="operations"){operations=m.operations;if(["tasks","lab","home"].includes(tab))render();}
     else if(m.type==="taskDetails"){taskDetails=m.task;selectedTask=m.task.id;if(tab==="tasks")render();}
+    else if(m.type==="outputVerification"){outputVerification=m.report;if(tab==="lab")render();}
     else if(m.type==="runVerification"){runVerification=m.verification;if(tab==="lab")render();}
     else if(m.type==="estimateComparison"){comparison=m.comparison;status("Estimate comparison loaded");if(tab==="lab")render();}
     else if(m.type==="bibliography"){bibliography=m.bibliography;bibSelection=bibliography.id;status("Bibliography metadata loaded");if(tab==="library")render();}
