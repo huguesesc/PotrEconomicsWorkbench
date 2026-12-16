@@ -39,7 +39,8 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install pinned integration-test packages (CI only)
-        run: python -m pip install --only-binary=:all: duckdb==2.0.1 statsmodels==0.15.0 pyfixest==0.70.1
+        run: |
+          python -m pip install --only-binary=:all: duckdb==2.0.1 statsmodels==0.15.0 pyfixest==0.70.1
       - run: python -B test/science-integration.py
 
   scientific-r:
