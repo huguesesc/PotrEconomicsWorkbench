@@ -77,3 +77,7 @@ The docked Links tab follows the active indexed editor, or lets you select an as
 - **CLI:** `node src/cli.js toolkit`, `node src/cli.js profile --file data/example.csv`, `node src/cli.js install-kit --yes`, `node src/cli.js install-skills --target agents --name potr-data-audit --yes`.
 
 See the [integration survey](docs/research/2026-12-16-integration-survey.md) and [scientific toolkit guide](docs/SCIENTIFIC_TOOLKIT.md) for precise scopes, examples and testing.
+
+## Output provenance and docked run inspector (v0.8)
+
+Use Tools → Tracked runs to launch a tracked script, inspect records, open logs and verify inputs/outputs without opening the full dashboard. Declare up to 20 portable file paths under `outputs/` (may not yet exist). Potr observes the files before and after the direct process; produced, changed, unchanged, missing, removed and unreadable are distinct. A zero exit code is not an output-completeness or scientific-validity guarantee. `node src/cli.js run --script scripts/analysis.py --output outputs/result.csv --yes` declares an expected output; `node src/cli.js verify-outputs --id RUN_ID` verifies current bytes, returning 2 for mismatches/unavailable output records. Output observations do not preserve old content. See docs/OUTPUT_PROVENANCE.md.

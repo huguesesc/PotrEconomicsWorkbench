@@ -70,3 +70,9 @@
 - [x] Optional DuckDB data profiles, R/Python fitted result exporters, coefficient comparison, original research skills and CLI.
 - [ ] Verify real upstream integration and new GUI run; review dependencies before a production release.
 - [ ] Native ACP session protocols, advanced diagnostic plots, full-data pipelines and Zotero attachment/annotation integration remain future work.
+
+## M7 — Output provenance and docked execution (v0.8)
+- [x] Observe declared output hashes before and after a tracked process, with explicit missing/unchanged/removed states.
+- [x] Verify current outputs via CLI, docked Tools run inspector and dashboard; preserve historical records.
+- [x] Shared run preparation dialog with saved-input check and explicit output declarations.
+- [ ] Verify CI, live desktop and actual authenticated agents; no automatic agent scheduling.
