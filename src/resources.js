@@ -3,7 +3,7 @@ const vscode=require("vscode"),crypto=require("node:crypto");
 const {scanWorkspace,resolveFile,previewTable,previewFigure}=require("./workspace");
 const runner=require("./runner"),{listRuns}=runner,{listTasks}=require("./tasks");
 const {verifyRun}=require("./audit"),{prepareRun}=require("./run-dialog");
-const agentLedger=require("./agent-ledger");
+const agentLedger=require("./agent-ledger"),missions=require("./missions"),taskLedger=require("./tasks");
 const {listExperiments,compareEstimates}=require("./research");
 const {profileDataset,installScientificKit}=require("./science");
 const toolkit=require("./toolkit");
@@ -191,6 +191,69 @@ class ResourceProvider{
         }else if(m.type==="focusSession"){
           if(typeof m.id!=="string")throw Error("Invalid terminal ID.");
           if(valid())this.sessions.focus(root,m.id);
+        }else if(["missionState","missionPreview","missionResponse"].includes(m.type)){
+          if(!Number.isSafeInteger(m.request)||m.request<1)throw Error("Invalid mission request.");
+          if(m.type==="missionState"){
+            const list=await missions.listMissions(root),detail=m.id?await missions.inspectMission(root,m.id):null;
+            if(detail)for(const step of detail.steps){
+              try{const task=await taskLedger.getTask(root,step.taskId),session=await agentLedger.getSession(root,step.sessionId);step.title=task.title;step.provider=session.provider;step.taskStatus=task.status;}catch{step.title="Task or session unavailable";}
+            }
+            if(valid())await this.send({type:"missionState",list,detail,request:m.request});
+          }else if(m.type==="missionPreview"){
+            const preview=await missions.prepareStep(root,m.id);
+            if(valid())await this.send({type:"missionPreview",preview,request:m.request});
+          }else{
+            const mission=await missions.inspectMission(root,m.id),step=mission.steps.find(s=>s.step===m.step);
+            if(!step?.finish?.turnId)throw Error("No saved agent response for that step.");
+            const response=await agentLedger.getTurn(root,step.sessionId,step.finish.turnId);
+            if(valid())await this.send({type:"missionResponse",id:m.id,step:m.step,response,request:m.request});
+          }
+        }else if(m.type==="missionCreate"){
+          const title=await vscode.window.showInputBox({prompt:"Mission title",validateInput:v=>v.trim()&&Buffer.byteLength(v)<=200?undefined:"Enter a title up to 200 bytes."});
+          if(!title||!valid())return;
+          const objective=await vscode.window.showInputBox({prompt:"Research objective",validateInput:v=>v.trim()&&Buffer.byteLength(v)<=4000?undefined:"Enter an objective up to 4000 bytes."});
+          if(!objective||!valid())return;
+          const [all,sessions]=await Promise.all([taskLedger.listTasks(root),agentLedger.listSessions(root)]);
+          const steps=[];
+          while(steps.length<12&&valid()){
+            const candidates=all.items.filter(t=>!["done","cancelled"].includes(t.status)&&!steps.some(s=>s.taskId===t.id)&&sessions.items.some(a=>a.provider===t.assignee&&a.loadSupported&&!a.locked));
+            const finish={label:"Finish plan",id:null};
+            const picked=await vscode.window.showQuickPick([...(steps.length?[finish]:[]),...candidates.map(t=>({label:t.title,description:t.assignee+" · "+t.status,id:t.id,provider:t.assignee}))],{placeHolder:"Choose step "+(steps.length+1)+" in execution order"});
+            if(!picked||!valid())return;if(!picked.id)break;
+            const session=await vscode.window.showQuickPick(sessions.items.filter(a=>a.provider===picked.provider&&a.loadSupported&&!a.locked).map(a=>({label:a.provider+" · "+a.id,description:a.turns+" turns",id:a.id})),{placeHolder:"Choose a saved session for this task"});
+            if(!session||!valid())return;
+            steps.push({taskId:picked.id,sessionId:session.id});
+            if(!candidates.some(t=>t.id!==picked.id))break;
+          }
+          if(!steps.length||!valid())return;
+          const result=await missions.createMission(root,{title,objective,steps});
+          if(valid())await this.send({type:"missionChanged",id:result.id});
+        }else if(m.type==="missionReview"){
+          const current=await missions.inspectMission(root,m.id);
+          if(current.status!=="awaiting-review"||current.nextStep!==m.step)throw Error("Refresh the mission before reviewing.");
+          const step=current.steps[m.step-1];
+          const options=[...(step.finish.reviewable?[{label:"Accept response / continue mission",id:"accept"}]:[]),{label:"Reject response / stop mission",id:"reject"}];
+          const decision=await vscode.window.showQuickPick(options,{placeHolder:"Record a human review decision; task status remains unchanged"});
+          if(!decision||!valid())return;
+          const note=await vscode.window.showInputBox({prompt:decision.id==="accept"?"Write the reviewed handoff for the next agent (or final review note)":"Record why this mission is rejected",validateInput:v=>v.trim()&&Buffer.byteLength(v)<=8000?undefined:"Enter a review note up to 8000 bytes."});
+          if(!note||!valid())return;
+          const result=await missions.reviewStep(root,m.id,{step:m.step,decision:decision.id,handoff:note});
+          if(valid())await this.send({type:"missionChanged",id:result.id});
+        }else if(m.type==="missionDispatch"){
+          if(this.agentOperation)throw Error("Another managed agent operation is active in this window.");
+          const controller=new AbortController(),job={controller,root};this.agentOperation=job;
+          try{
+            const preview=await missions.prepareStep(root,m.id);
+            if(preview.step!==m.step||preview.promptSha256!==m.hash)throw Error("Reviewed mission prompt changed. Prepare it again.");
+            const action="Send reviewed mission step";
+            if(await vscode.window.showWarningMessage("Send the exact reviewed step to "+preview.provider+"? The configured provider may contact external services, read or modify project files and incur charges. This is not a sandbox. Only the operator-written handoff is included by Potr.",{modal:true,detail:"Review the prompt in the Sessions pane. The next step requires a separate review and explicit dispatch."},action)!==action||!valid()||controller.signal.aborted)return;
+            localRoot(uri);await this.send({type:"agentBusy",busy:true});
+            const result=await missions.dispatchStep(root,m.id,{step:m.step,promptSha256:m.hash},{authorized:true,signal:controller.signal});
+            if(valid()){await this.send({type:"missionChanged",id:result.id});this.invalidate();}
+          }finally{
+            if(this.agentOperation===job)this.agentOperation=null;
+            if(this.view===view&&this.root?.fsPath===root)await this.send({type:"agentBusy",busy:false});
+          }
         }else if(m.type==="agentList"||m.type==="agentHistory"||m.type==="agentRead"){
           const request=m.request;
           if(!Number.isSafeInteger(request)||request<1)throw Error("Invalid agent record request.");

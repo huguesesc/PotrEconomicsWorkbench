@@ -4,7 +4,7 @@ const path=require("node:path"),fs=require("node:fs/promises"),{parseArgs}=requi
 const {scanWorkspace}=require("./workspace"),{initializeProject,createExperiment}=require("./project");
 const research=require("./research"),runner=require("./runner"),tasks=require("./tasks"),{verifyRun}=require("./audit");
 const {profileDataset,installScientificKit}=require("./science"),toolkit=require("./toolkit");
-const agents=require("./agent-ledger");
+const agents=require("./agent-ledger"),missions=require("./missions");
 const string={type:"string"},boolean={type:"boolean"},multi={type:"string",multiple:true};
 const common={root:string};
 const spec={
@@ -21,7 +21,11 @@ const spec={
   "task-brief":{...common,id:string},
   "agent-new":{...common,provider:string,yes:boolean},"agent-list":common,
   "agent-history":{...common,id:string},"agent-read":{...common,id:string,turn:string},
-  "agent-turn":{...common,id:string,message:string,task:string,revision:string,yes:boolean}
+  "agent-turn":{...common,id:string,message:string,task:string,revision:string,yes:boolean},
+  "mission-new":{...common,title:string,objective:string,step:multi},"mission-list":common,
+  "mission-inspect":{...common,id:string},"mission-prepare":{...common,id:string},
+  "mission-dispatch":{...common,id:string,step:string,hash:string,yes:boolean},
+  "mission-review":{...common,id:string,step:string,decision:string,note:string}
 };
 const HELP=[
   "Potr research operations — local command line",
@@ -47,6 +51,10 @@ const HELP=[
   "  agent-list | agent-history --id AGENT | agent-read --id AGENT --turn TURN",
   "  agent-turn --id AGENT --message TEXT --yes",
   "  agent-turn --id AGENT --task TASK --revision N --yes (review task-brief first)",
+  "  mission-new --title TITLE --objective TEXT --step TASK_ID:AGENT_ID [--step ...]",
+  "  mission-list | mission-inspect --id MISSION | mission-prepare --id MISSION",
+  "  mission-dispatch --id MISSION --step N --hash SHA256 --yes",
+  "  mission-review --id MISSION --step N --decision accept|reject --note TEXT",
   "",
   "Paths inside projects use forward-slash relative paths. --root defaults to cwd.",
   "All successful commands except task-brief output JSON. verify-run exits 2 on mismatch.",
@@ -104,6 +112,18 @@ async function main(argv){
     case "install-kit":
       if(!v.yes)throw Error("Explicit --yes is required to copy exporter files.");
       out(await installScientificKit(root));break;
+    case "mission-new":out(await missions.createMission(root,{title:required(v.title,"title"),objective:required(v.objective,"objective"),steps:(v.step||[]).map(x=>{const [taskId,sessionId,...extra]=x.split(":");if(extra.length||!sessionId)throw Error("Use TASK_ID:AGENT_ID for --step.");return {taskId,sessionId};})}));break;
+    case "mission-list":out(await missions.listMissions(root));break;
+    case "mission-inspect":out(await missions.inspectMission(root,required(v.id,"id")));break;
+    case "mission-prepare":out(await missions.prepareStep(root,required(v.id,"id")));break;
+    case "mission-review":out(await missions.reviewStep(root,required(v.id,"id"),{step:revision(v.step),decision:required(v.decision,"decision"),handoff:required(v.note,"note")}));break;
+    case "mission-dispatch":{
+      if(!v.yes)throw Error("Explicit --yes is required to dispatch a mission step.");
+      const controller=new AbortController(),cancel=()=>controller.abort();
+      process.on("SIGINT",cancel);process.on("SIGTERM",cancel);
+      try{const m=await missions.dispatchStep(root,required(v.id,"id"),{step:revision(v.step),promptSha256:required(v.hash,"hash")},{authorized:true,signal:controller.signal});out(m);if(!m.steps[revision(v.step)-1]?.finish?.reviewable)process.exitCode=2;}
+      finally{process.removeListener("SIGINT",cancel);process.removeListener("SIGTERM",cancel);}break;
+    }
     case "agent-list":out(await agents.listSessions(root));break;
     case "agent-history":out(await agents.listTurns(root,required(v.id,"id")));break;
     case "agent-read":out(await agents.getTurn(root,required(v.id,"id"),required(v.turn,"turn")));break;

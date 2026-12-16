@@ -81,3 +81,8 @@
 - [x] OpenCode ACP v1 stdio transport, session creation, loading, text prompts, cancellation and bounded response capture.
 - [x] Project-local session identity and turn history, explicit task revision linkage, GUI and CLI.
 - [ ] Authenticated provider smoke on user machine; Codex/Claude/Grok programmatic adapters and parallel isolated workers.
+
+## M9 — Multi-provider mission coordination (v0.10–0.11)
+- [x] Experimental fixed Codex and Claude ACP adapters; provider-specific session routing.
+- [x] Sequential persistent research missions, exact prompt review, explicit dispatch and operator handoffs.
+- [ ] Verify v0.11 CI and GUI, real authenticated providers, isolated parallel worktrees and stable release.
