@@ -51,3 +51,5 @@ Tools → Scientific toolkit lists the reviewed projects and nine original text-
 ## Validation
 
 CI separates cross-platform Node regression tests from real upstream Python/R integration tests and live Linux Positron graphical smoke. Python direct package versions pinned for testing: duckdb 2.0.1, statsmodels 0.15.0, pyfixest 0.70.1; transitive dependencies resolved by pip, not a fully locked environment. The R job prints the actual fixest version installed from the configured repository. GUI smoke uses actual DuckDB profiling, real R model output and the skill catalog with synthetic data. Consult completed run results; do not infer package compatibility or successful authentication from a green unit test.
+
+Initial upstream tests detected the DuckDB 2.0 stateless-relation API change and fixest 0.14.2 data-frame confidence interval output. The adapters now use a streaming DB-API cursor with a bound path and normalize actual fixest coefficient/interval tables to matrices before validating alignment. These changes do not replace supplied uncertainty. The profile also rejects a detected input-file change during inspection.

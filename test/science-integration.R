@@ -17,7 +17,7 @@ if ("--require-fixest" %in% commandArgs(trailingOnly=TRUE)) {
   fit <- fixest::feols(y ~ x | id,data=d,vcov=~id)
   file <- potr_export_fixest(fit,file.path(root,"fixest"),"FE","synthetic rows",
                              "within association","y ~ x | id",vcov=~id,inference="cluster id")
-  out <- read.csv(file); co <- fixest::coeftable(fit,vcov=~id); ci <- confint(fit,vcov=~id)
+  out <- read.csv(file); co <- fixest::coeftable(fit,vcov=~id); ci <- as.matrix(confint(fit,vcov=~id))
   stopifnot(identical(out$term,rownames(co)),isTRUE(all.equal(out$estimate,unname(co[,1]))),
     isTRUE(all.equal(out$std_error,unname(co[,2]))),isTRUE(all.equal(out$ci_lower,unname(ci[,1]))),
     isTRUE(all.equal(out$ci_upper,unname(ci[,2]))))

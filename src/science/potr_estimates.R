@@ -40,8 +40,8 @@ potr_export_fixest <- function(fit, destination, model, sample, estimand,
   if (!requireNamespace("fixest", quietly=TRUE) || !inherits(fit,"fixest") ||
       inherits(fit,"fixest_multi")) stop("Expected a single fitted fixest model.")
   if (missing(vcov) || missing(inference)) stop("Declare covariance and inference explicitly.")
-  co <- fixest::coeftable(fit, vcov=vcov, ssc=ssc)
-  ci <- stats::confint(fit, level=level, vcov=vcov, ssc=ssc)
+  co <- as.matrix(fixest::coeftable(fit, vcov=vcov, ssc=ssc))
+  ci <- as.matrix(stats::confint(fit, level=level, vcov=vcov, ssc=ssc))
   potr_write_estimates(co,ci,stats::nobs(fit),destination,model,sample,estimand,
                        specification,paste0("fixest: ",inference),level)
 }
