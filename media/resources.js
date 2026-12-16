@@ -10,6 +10,7 @@
   let runsView=false,runLedger=null,runLock=null,runRecord=null,runAudit=null,runSelected="",runScript="",runSeq=0,ledgerExpected=0,recordExpected=0,auditExpected=0;
   let managedView=false,agentList=null,agentHistory=null,agentRecord=null,agentSelected="",agentDraft="",agentTask=null,agentBusy=false,agentSeq=0,agentListReq=0,agentHistoryReq=0,agentReadReq=0,agentDraftReq=0;
   let missionView=false,missionList=null,missionDetail=null,missionSelected="",missionPreview=null,missionResponse=null,missionSeq=0,missionStateReq=0,missionPreviewReq=0,missionResponseReq=0;
+  let workerView=false,workerList=null,workerDetail=null,workerPatch=null,workerSelected="",workerSeq=0,workerStateReq=0,workerDiffReq=0;
   const post=(type,props={})=>vscode.postMessage({type,...props});
   function el(tag,cls,text){const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=String(text);return node;}
   function add(parent,...children){parent.append(...children);return parent;}
@@ -17,7 +18,7 @@
   function status(text,error=false){$("status").textContent=text;$("status").classList.toggle("error",error);}
   function search(label,value,change){const i=el("input","search");i.type="search";i.placeholder=label;i.setAttribute("aria-label",label);i.value=value;i.addEventListener("input",()=>change(i.value));return i;}
   function persist(){if(state){stored={...state};vscode.setState(stored);}}
-  function changeTab(tab){if(!M.tabs.includes(tab))return;preferred=tab;if(!state)return;state.tab=tab;persist();render();if(tab==="tools"){post("summary");if(runsView)loadRuns();}if(tab==="sessions"){post("sessions");if(missionView)refreshMissions();else if(managedView)refreshAgents();}if(tab==="links")loadLinks();}
+  function changeTab(tab){if(!M.tabs.includes(tab))return;preferred=tab;if(!state)return;state.tab=tab;persist();render();if(tab==="tools"){post("summary");if(runsView)loadRuns();}if(tab==="sessions"){post("sessions");if(workerView)refreshWorkers();else if(missionView)refreshMissions();else if(managedView)refreshAgents();}if(tab==="links")loadLinks();}
   function selectNote(id,tab){
     state.selectedNote=id;zoom={x:0,y:0,k:1};if(tab)state.tab=tab;persist();render();
   }
@@ -406,12 +407,55 @@
     }
   }
 
+
+  function refreshWorkers(clear=false){
+    if(clear){workerPatch=null;workerDiffReq=++workerSeq;}
+    workerStateReq=++workerSeq;post("workerState",{id:workerSelected||null,request:workerStateReq});
+  }
+  function workerBoard(){
+    const s=section("Worker worktrees","Independent local branches and working directories. Shared Git metadata; not security isolation.");
+    const controls=el("div","toolbar");
+    add(controls,button("Back to terminals",()=>{workerView=false;render();}),button("+ Worker",()=>post("workerCreate"),"primary"),button("Refresh",()=>refreshWorkers(true)));
+    s.append(controls);main.append(s);
+    const list=section("Research workers");
+    for(const w of workerList?.items||[]){
+      const row=el("div","file-row worker-row");row.dataset.worker=w.id;
+      const info=el("div","file-content");add(info,el("strong","",w.label),el("small","muted",w.status+(w.status==="ready"?(w.dirty?" · modified":" · clean")+" · "+w.commitsAhead+" commits ahead":"")),el("small","path",w.branch));
+      add(row,info,button("Inspect",()=>{workerSelected=w.id;workerDetail=null;refreshWorkers(true);render();}));list.append(row);
+    }
+    if(!workerList?.items?.length)list.append(blank(workerList?"No workers yet. Create one from a committed Git project.":"Loading worker registry…"));
+    for(const warning of workerList?.warnings||[])list.append(el("p","notice",warning));main.append(list);
+    const w=workerDetail;if(!w||w.id!==workerSelected)return;
+    const d=section(w.label,w.status);d.classList.add("worker-detail");
+    add(d,el("p","path","Branch: "+w.branch),el("p","path","Base: "+w.base));
+    if(w.taskId)d.append(el("p","path","Linked task: "+w.taskId));
+    if(w.status==="ready"){
+      add(d,el("p","path",w.folder),el("p","muted",(w.dirty?"Working tree modified":"Working tree clean")+" · "+w.commitsAhead+" commits ahead of base"));
+      const tools=el("div","toolbar");
+      add(tools,button("Open worker window",()=>post("workerOpen",{id:w.id}),"primary"),button("Inspect tracked diff",()=>{workerDiffReq=++workerSeq;post("workerDiff",{id:w.id,request:workerDiffReq});}));
+      if(w.taskId)tools.append(button("Copy task brief",()=>post("workerBrief",{id:w.id})));d.append(tools);
+      d.append(el("h4","","Changed / untracked paths"));
+      if(w.changes.length)w.changes.forEach(change=>d.append(el("p","path",change)));
+      else d.append(el("p","muted","No uncommitted changes reported."));
+      d.append(el("h4","","Diff from original commit"));
+      d.append(el("pre","agent-response",w.diffStat||"No tracked differences."));
+      d.append(el("p","notice",w.notice));
+    }else d.append(el("p","notice","Worker unavailable or incomplete. Inspect Git and saved records manually. No automatic cleanup."));
+    main.append(d);
+    if(workerPatch?.id===w.id){
+      const p=section("Tracked patch",workerPatch.base.slice(0,12)+" → "+workerPatch.head.slice(0,12));p.classList.add("worker-patch");
+      p.append(el("pre","agent-response",workerPatch.patch||"(No tracked differences)"),el("p","notice",workerPatch.notice));main.append(p);
+    }
+    main.append(el("p","muted","Run agents inside separate worker windows. Ignored datasets and local runtime state are not copied. No automatic launch, integration, commit, push or removal."));
+  }
+
   function sessions(){
+    if(workerView){workerBoard();return;}
     if(missionView){missionBoard();return;}
     if(managedView){managedSessions();return;}
     const s=section("Execution sessions","Switch between actual integrated terminals; no provider messages are sent.");
     const controls=el("div","toolbar");
-    add(controls,button("R / Python console",()=>post("console"),"primary"),button("+ Agent",()=>post("agent")),button("+ Shell",()=>post("shell")),button("Refresh",()=>post("sessions")),button("Managed sessions",()=>{managedView=true;render();refreshAgents();},"primary"),button("Research missions",()=>{missionView=true;render();refreshMissions();},"primary"));s.append(controls);main.append(s);
+    add(controls,button("R / Python console",()=>post("console"),"primary"),button("+ Agent",()=>post("agent")),button("+ Shell",()=>post("shell")),button("Refresh",()=>post("sessions")),button("Managed sessions",()=>{managedView=true;render();refreshAgents();},"primary"),button("Research missions",()=>{missionView=true;render();refreshMissions();},"primary"),button("Worker worktrees",()=>{workerView=true;render();refreshWorkers();},"primary"));s.append(controls);main.append(s);
     for(const [scope,label] of [["project","Project terminals"],["unknown","Other / unknown launch directory"]]){
       const matches=sessionList.filter(t=>t.scope===scope),box=section(label+" ("+matches.length+")");
       for(const t of matches){
@@ -516,15 +560,15 @@
     else if(m.type==="error")status(m.message,true);
     else if(m.type==="notice")status(m.message);
     else if(m.type==="reset"||m.type==="noProject"){
-      missionView=false;missionList=missionDetail=missionPreview=missionResponse=null;missionSelected="";missionStateReq=missionPreviewReq=missionResponseReq=++missionSeq;managedView=false;agentList=agentHistory=agentRecord=null;agentSelected=agentDraft="";agentTask=null;agentBusy=false;agentListReq=agentHistoryReq=agentReadReq=agentDraftReq=++agentSeq;runsView=false;runLedger=null;runLock=null;runRecord=null;runAudit=null;runSelected=runScript="";ledgerExpected=recordExpected=auditExpected=++runSeq;inventory=null;state=null;preview=null;summary=null;profile=null;profileId="";profileExpected=++profileSequence;estimateFiles=[];estimateChoice="";estimateResult=null;estimateExpected=++estimateSequence;figureMode="saved";toolkitView=false;skillPreview=null;installResults=[];expected=++sequence;preferred=null;activeFile=null;linkTarget="";linkReport=null;linkExpected=++linkRequest;sessionList=[];followEditor=true;$("project").textContent="Choose a project";status("Choose an open project.");render();
+      workerView=false;workerList=workerDetail=workerPatch=null;workerSelected="";workerStateReq=workerDiffReq=++workerSeq;missionView=false;missionList=missionDetail=missionPreview=missionResponse=null;missionSelected="";missionStateReq=missionPreviewReq=missionResponseReq=++missionSeq;managedView=false;agentList=agentHistory=agentRecord=null;agentSelected=agentDraft="";agentTask=null;agentBusy=false;agentListReq=agentHistoryReq=agentReadReq=agentDraftReq=++agentSeq;runsView=false;runLedger=null;runLock=null;runRecord=null;runAudit=null;runSelected=runScript="";ledgerExpected=recordExpected=auditExpected=++runSeq;inventory=null;state=null;preview=null;summary=null;profile=null;profileId="";profileExpected=++profileSequence;estimateFiles=[];estimateChoice="";estimateResult=null;estimateExpected=++estimateSequence;figureMode="saved";toolkitView=false;skillPreview=null;installResults=[];expected=++sequence;preferred=null;activeFile=null;linkTarget="";linkReport=null;linkExpected=++linkRequest;sessionList=[];followEditor=true;$("project").textContent="Choose a project";status("Choose an open project.");render();
     }else if(m.type==="state"){
       const changed=state?.rootKey!==m.rootKey;
       inventory=m.inventory;state=M.restoreState(state||stored,m.rootKey,inventory.files);
-      if(changed){missionView=false;missionList=missionDetail=missionPreview=missionResponse=null;missionSelected="";missionStateReq=missionPreviewReq=missionResponseReq=++missionSeq;managedView=false;agentList=agentHistory=agentRecord=null;agentSelected=agentDraft="";agentTask=null;agentBusy=false;agentListReq=agentHistoryReq=agentReadReq=agentDraftReq=++agentSeq;runsView=false;runLedger=null;runLock=null;runRecord=null;runAudit=null;runSelected=runScript="";ledgerExpected=recordExpected=auditExpected=++runSeq;profile=null;profileId="";profileExpected=++profileSequence;estimateFiles=[];estimateChoice="";estimateResult=null;estimateExpected=++estimateSequence;figureMode="saved";toolkitView=false;skillPreview=null;installResults=[];activeFile=null;linkTarget="";linkReport=null;linkExpected=++linkRequest;sessionList=[];followEditor=true;query=noteQuery=figureQuery=dataQuery="";preview=null;summary=null;selectedFigure=selectedData="";expected=++sequence;zoom={x:0,y:0,k:1};}
+      if(changed){workerView=false;workerList=workerDetail=workerPatch=null;workerSelected="";workerStateReq=workerDiffReq=++workerSeq;missionView=false;missionList=missionDetail=missionPreview=missionResponse=null;missionSelected="";missionStateReq=missionPreviewReq=missionResponseReq=++missionSeq;managedView=false;agentList=agentHistory=agentRecord=null;agentSelected=agentDraft="";agentTask=null;agentBusy=false;agentListReq=agentHistoryReq=agentReadReq=agentDraftReq=++agentSeq;runsView=false;runLedger=null;runLock=null;runRecord=null;runAudit=null;runSelected=runScript="";ledgerExpected=recordExpected=auditExpected=++runSeq;profile=null;profileId="";profileExpected=++profileSequence;estimateFiles=[];estimateChoice="";estimateResult=null;estimateExpected=++estimateSequence;figureMode="saved";toolkitView=false;skillPreview=null;installResults=[];activeFile=null;linkTarget="";linkReport=null;linkExpected=++linkRequest;sessionList=[];followEditor=true;query=noteQuery=figureQuery=dataQuery="";preview=null;summary=null;selectedFigure=selectedData="";expected=++sequence;zoom={x:0,y:0,k:1};}
       if(M.tabs.includes(m.preferredTab))state.tab=m.preferredTab;
       else if(preferred&&M.tabs.includes(preferred))state.tab=preferred;
       preferred=null;persist();render();status(inventory.files.length+" files · "+inventory.graph.nodes.length+" notes"+(inventory.truncated?" · bounded index":""));
-      if(state.tab==="tools"){post("summary");if(runsView)loadRuns(false);}if(state.tab==="links")loadLinks();if(state.tab==="sessions"){post("sessions");if(missionView)refreshMissions();else if(managedView)refreshAgents();}
+      if(state.tab==="tools"){post("summary");if(runsView)loadRuns(false);}if(state.tab==="links")loadLinks();if(state.tab==="sessions"){post("sessions");if(workerView)refreshWorkers();else if(missionView)refreshMissions();else if(managedView)refreshAgents();}
     }else if(m.type==="selectTab")changeTab(m.tab);
     else if(m.type==="preview"&&m.request===expected){preview={kind:m.kind,preview:m.preview};render();status("Local preview ready");}
     else if(m.type==="summary"){summary=m.summary;if(state?.tab==="tools")render();}
@@ -532,6 +576,9 @@
     else if(m.type==="linkedAssets"&&m.request===linkExpected){linkReport=m.result;if(state?.tab==="links")render();}
     else if(m.type==="profileResult"&&m.request===profileExpected){profile=m.profile;if(state?.tab==="data")render();status("Local dataset profile ready");}
     else if(m.type==="coefficientResults"&&m.request===estimateExpected){estimateResult=m.comparison;if(state?.tab==="figures")render();status("Supplied coefficient tables loaded");}
+    else if(m.type==="workerState"&&m.request===workerStateReq){workerList=m.list;workerDetail=m.detail;if(state?.tab==="sessions"&&workerView)render();}
+    else if(m.type==="workerDiff"&&m.request===workerDiffReq){workerPatch=m.diff;if(state?.tab==="sessions"&&workerView)render();}
+    else if(m.type==="workerChanged"){workerSelected=m.id;refreshWorkers(true);}
     else if(m.type==="missionState"&&m.request===missionStateReq){missionList=m.list;missionDetail=m.detail;if(state?.tab==="sessions"&&missionView)render();}
     else if(m.type==="missionPreview"&&m.request===missionPreviewReq){missionPreview=m.preview;if(state?.tab==="sessions"&&missionView)render();}
     else if(m.type==="missionResponse"&&m.request===missionResponseReq){missionResponse=m;if(state?.tab==="sessions"&&missionView)render();}

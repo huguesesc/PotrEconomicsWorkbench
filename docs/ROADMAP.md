@@ -86,3 +86,7 @@
 - [x] Experimental fixed Codex and Claude ACP adapters; provider-specific session routing.
 - [x] Sequential persistent research missions, exact prompt review, explicit dispatch and operator handoffs.
 - [ ] Verify v0.11 CI and GUI, real authenticated providers, isolated parallel worktrees and stable release.
+
+## M10 — Independent worker checkouts (v0.12)
+- [x] Local Git worktree creation, independent branches, task association, verified membership, change review and docked supervisor.
+- [ ] Automatic isolated agent dispatch, artifact transfer and resource-limited scheduling; authenticated providers and stable release.

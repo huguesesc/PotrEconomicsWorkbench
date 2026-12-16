@@ -4,7 +4,7 @@ const path=require("node:path"),fs=require("node:fs/promises"),{parseArgs}=requi
 const {scanWorkspace}=require("./workspace"),{initializeProject,createExperiment}=require("./project");
 const research=require("./research"),runner=require("./runner"),tasks=require("./tasks"),{verifyRun}=require("./audit");
 const {profileDataset,installScientificKit}=require("./science"),toolkit=require("./toolkit");
-const agents=require("./agent-ledger"),missions=require("./missions");
+const agents=require("./agent-ledger"),missions=require("./missions"),workers=require("./workers");
 const string={type:"string"},boolean={type:"boolean"},multi={type:"string",multiple:true};
 const common={root:string};
 const spec={
@@ -25,7 +25,9 @@ const spec={
   "mission-new":{...common,title:string,objective:string,step:multi},"mission-list":common,
   "mission-inspect":{...common,id:string},"mission-prepare":{...common,id:string},
   "mission-dispatch":{...common,id:string,step:string,hash:string,yes:boolean},
-  "mission-review":{...common,id:string,step:string,decision:string,note:string}
+  "mission-review":{...common,id:string,step:string,decision:string,note:string},
+  "worker-new":{...common,label:string,task:string,yes:boolean},"worker-list":common,
+  "worker-inspect":{...common,id:string},"worker-diff":{...common,id:string},"worker-brief":{...common,id:string}
 };
 const HELP=[
   "Potr research operations — local command line",
@@ -55,6 +57,8 @@ const HELP=[
   "  mission-list | mission-inspect --id MISSION | mission-prepare --id MISSION",
   "  mission-dispatch --id MISSION --step N --hash SHA256 --yes",
   "  mission-review --id MISSION --step N --decision accept|reject --note TEXT",
+  "  worker-new --label LABEL [--task TASK] --yes",
+  "  worker-list | worker-inspect --id WORKER | worker-diff --id WORKER | worker-brief --id WORKER",
   "",
   "Paths inside projects use forward-slash relative paths. --root defaults to cwd.",
   "All successful commands except task-brief output JSON. verify-run exits 2 on mismatch.",
@@ -112,6 +116,11 @@ async function main(argv){
     case "install-kit":
       if(!v.yes)throw Error("Explicit --yes is required to copy exporter files.");
       out(await installScientificKit(root));break;
+    case "worker-new":if(!v.yes)throw Error("Explicit --yes is required to create a Git worktree.");out(await workers.createWorker(root,{label:required(v.label,"label"),taskId:v.task},{authorized:true}));break;
+    case "worker-list":out(await workers.listWorkers(root));break;
+    case "worker-inspect":out(await workers.inspectWorker(root,required(v.id,"id")));break;
+    case "worker-diff":out(await workers.diffWorker(root,required(v.id,"id")));break;
+    case "worker-brief":out(await workers.workerBrief(root,required(v.id,"id")));break;
     case "mission-new":out(await missions.createMission(root,{title:required(v.title,"title"),objective:required(v.objective,"objective"),steps:(v.step||[]).map(x=>{const [taskId,sessionId,...extra]=x.split(":");if(extra.length||!sessionId)throw Error("Use TASK_ID:AGENT_ID for --step.");return {taskId,sessionId};})}));break;
     case "mission-list":out(await missions.listMissions(root));break;
     case "mission-inspect":out(await missions.inspectMission(root,required(v.id,"id")));break;

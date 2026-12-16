@@ -341,6 +341,22 @@ async function run() {
     await inspect(resources,".mission-response",r=>r.text.includes("Synthetic agent review response."),"Actual fixture-backed mission response");
     await capture("29-research-mission");
     await record("research-mission","Actual mission and synthetic ACP response displayed with explicit review gate");
+    // Real Git worktrees on a synthetic fixture; no remote or agent launch.
+    const git=(cwd,...args)=>execFileSync("git",args,{cwd,encoding:"utf8",timeout:20000});
+    git(root,"init");git(root,"config","user.name","Potr GUI Test");git(root,"config","user.email","potr-test@example.invalid");
+    git(root,"add","--","research.json",".gitignore","scripts/analysis.R");git(root,"commit","-m","Synthetic worker base");
+    const W=require("../src/workers"),worker=await W.createWorker(root,{label:"Independent model worker",taskId:mt.id},{authorized:true});
+    await fs.appendFile(path.join(worker.folder,"scripts","analysis.R"),"\n# Worker-only diagnostic\n");
+    assert.ok(!(await fs.readFile(path.join(root,"scripts","analysis.R"),"utf8")).includes("Worker-only diagnostic"));
+    await click(resources,"button","Back to terminals");
+    await click(resources,"button","Worker worktrees");
+    await inspect(resources,'[data-worker="'+worker.id+'"]',r=>r.text.includes("modified"),"Real modified worker");
+    await click(resources,'[data-worker="'+worker.id+'"] button',"Inspect");
+    await inspect(resources,".worker-detail",r=>r.text.includes("scripts/analysis.R"),"Worker file changes");
+    await click(resources,"button","Inspect tracked diff");
+    await inspect(resources,".worker-patch",r=>r.text.includes("Worker-only diagnostic"),"Real worker patch");
+    await capture("30-worker-worktrees");
+    await record("worker-worktrees","Real independent Git checkout and worker-only patch displayed without modifying original script");
     await fs.writeFile(path.join(output,"COMPLETE.txt"),"Desktop smoke checks passed. No provider credentials or personal data used.\n");
   } catch(error) {
     try { await capture("99-failure"); } catch (_) {}

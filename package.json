@@ -2,7 +2,7 @@
   "name": "potr-economics-workbench",
   "displayName": "Potr Economics Workbench",
   "description": "Four-pane economics research workspace with scientific provenance and managed OpenCode ACP research sessions.",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "publisher": "potr-local",
   "private": true,
   "engines": {
@@ -250,7 +250,7 @@
   },
   "scripts": {
     "test": "node --test test/*.test.js",
-    "check": "node --check src/extension.js && node --check src/project.js && node --check src/agents.js && node --check src/workspace.js && node --check src/host.js && node --check src/dashboard.js && node --check media/dashboard.js && node --check src/research.js && node --check src/runner.js && node --check src/library.js && node --check src/lab-host.js && node --check src/run-lock.js && node --check src/audit.js && node --check src/tasks.js && node --check src/cli.js && node --check src/operations-host.js && node --check src/layout.js && node --check src/resources.js && node --check media/resources-model.js && node --check media/resources.js && node --check src/asset-links.js && node --check src/sessions.js && node --check src/science.js && node --check src/toolkit.js && node --check media/coefficients.js && node --check src/outputs.js && node --check src/run-dialog.js && node --check src/acp.js && node --check src/agent-ledger.js && node --check src/agent-providers.js && node --check src/missions.js && npm test",
+    "check": "node --check src/extension.js && node --check src/project.js && node --check src/agents.js && node --check src/workspace.js && node --check src/host.js && node --check src/dashboard.js && node --check media/dashboard.js && node --check src/research.js && node --check src/runner.js && node --check src/library.js && node --check src/lab-host.js && node --check src/run-lock.js && node --check src/audit.js && node --check src/tasks.js && node --check src/cli.js && node --check src/operations-host.js && node --check src/layout.js && node --check src/resources.js && node --check media/resources-model.js && node --check media/resources.js && node --check src/asset-links.js && node --check src/sessions.js && node --check src/science.js && node --check src/toolkit.js && node --check media/coefficients.js && node --check src/outputs.js && node --check src/run-dialog.js && node --check src/acp.js && node --check src/agent-ledger.js && node --check src/agent-providers.js && node --check src/missions.js && node --check src/workers.js && npm test",
     "cli": "node src/cli.js"
   },
   "repository": {

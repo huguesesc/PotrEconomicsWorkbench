@@ -1,6 +1,6 @@
 # Potr Economics Workbench
 
-**Version 0.11.0 — reviewed multi-agent missions (development preview).**
+**Version 0.12.0 — independent worker worktrees (development preview).**
 
 Potr is an independent Positron-compatible extension for local-first economics and empirical research. Open a workspace, then select **Potr Economics → Open Four-pane Research Workspace** or use `Ctrl+Alt+P` (`Cmd+Alt+P` on macOS).
 
@@ -95,3 +95,7 @@ Managed sessions support fixed installed ACP executables: opencode acp, codex-ac
 ## v0.11 Research missions
 
 Create an ordered plan of existing tasks and saved provider sessions. Each step is prepared, explicitly dispatched with the reviewed prompt fingerprint, and independently reviewed before the next step can be sent. Only an operator-written handoff is transmitted to the next provider; no raw response is forwarded automatically. See docs/MISSIONS.md. CLI: mission-new, mission-list, mission-inspect, mission-prepare, mission-dispatch, mission-review. Existing task statuses are never advanced automatically.
+
+## v0.12 Research worker worktrees
+
+Use Sessions → Worker worktrees to create a separate local Git branch and checkout from committed HEAD, link an existing research task, inspect changes and open the worker in a new IDE window. No uncommitted or ignored inputs are copied automatically; no merges, pushes or deletion. Workers have separate working directories, but share Git metadata and are not security sandboxes. CLI: worker-new, worker-list, worker-inspect, worker-diff, worker-brief. See docs/WORKERS.md.

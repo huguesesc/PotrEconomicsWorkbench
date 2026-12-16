@@ -3,7 +3,7 @@ const vscode=require("vscode"),crypto=require("node:crypto");
 const {scanWorkspace,resolveFile,previewTable,previewFigure}=require("./workspace");
 const runner=require("./runner"),{listRuns}=runner,{listTasks}=require("./tasks");
 const {verifyRun}=require("./audit"),{prepareRun}=require("./run-dialog");
-const agentLedger=require("./agent-ledger"),missions=require("./missions"),taskLedger=require("./tasks");
+const agentLedger=require("./agent-ledger"),missions=require("./missions"),taskLedger=require("./tasks"),workers=require("./workers");
 const {listExperiments,compareEstimates}=require("./research");
 const {profileDataset,installScientificKit}=require("./science");
 const toolkit=require("./toolkit");
@@ -191,6 +191,35 @@ class ResourceProvider{
         }else if(m.type==="focusSession"){
           if(typeof m.id!=="string")throw Error("Invalid terminal ID.");
           if(valid())this.sessions.focus(root,m.id);
+        }else if(m.type==="workerState"||m.type==="workerDiff"){
+          if(!Number.isSafeInteger(m.request)||m.request<1)throw Error("Invalid worker request.");
+          if(m.type==="workerState"){
+            const list=await workers.listWorkers(root),detail=m.id?await workers.inspectWorker(root,m.id):null;
+            if(valid())await this.send({type:"workerState",list,detail,request:m.request});
+          }else{
+            const diff=await workers.diffWorker(root,m.id);
+            if(valid())await this.send({type:"workerDiff",diff,request:m.request});
+          }
+        }else if(m.type==="workerCreate"){
+          const name=await vscode.window.showInputBox({prompt:"Independent worker label",validateInput:v=>v.trim()&&Buffer.byteLength(v)<=200?undefined:"Enter a label up to 200 bytes."});
+          if(!name||!valid())return;
+          const all=await taskLedger.listTasks(root);
+          const task=await vscode.window.showQuickPick([{label:"(No linked task)",id:null},...all.items.filter(t=>!["done","cancelled"].includes(t.status)).map(t=>({label:t.title,description:t.assignee+" · "+t.status,id:t.id}))],{placeHolder:"Optional research task"});
+          if(!task||!valid())return;
+          const action="Create worker checkout";
+          if(await vscode.window.showWarningMessage("Create a separate local Git branch and checkout from committed HEAD? Uncommitted and ignored data are not copied. The repository must be trusted: checkout filters and Git configuration may execute local programs. No merge, push or agent launch will be performed.",{modal:true},action)!==action||!valid())return;
+          localRoot(uri);
+          const worker=await workers.createWorker(root,{label:name,taskId:task.id},{authorized:true});
+          if(valid())await this.send({type:"workerChanged",id:worker.id});
+        }else if(m.type==="workerOpen"||m.type==="workerBrief"){
+          if(m.type==="workerOpen"){
+            const w=await workers.inspectWorker(root,m.id);
+            if(w.status!=="ready")throw Error("Worker is not verified and available.");
+            if(valid())await vscode.commands.executeCommand("vscode.openFolder",vscode.Uri.file(w.folder),true);
+          }else{
+            const result=await workers.workerBrief(root,m.id);
+            if(valid()){await vscode.env.clipboard.writeText(result.brief);await this.send({type:"notice",message:"Task brief copied for "+result.provider+"; review before sending in the worker."});}
+          }
         }else if(["missionState","missionPreview","missionResponse"].includes(m.type)){
           if(!Number.isSafeInteger(m.request)||m.request<1)throw Error("Invalid mission request.");
           if(m.type==="missionState"){
