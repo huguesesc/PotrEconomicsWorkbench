@@ -8,7 +8,7 @@ function checkId(id){if(typeof id!=="string"||!ID.test(id))throw Error("Invalid 
 function validateSteps(steps){
   if(!Array.isArray(steps)||steps.length<1||steps.length>12)throw Error("Choose 1–12 ordered mission steps.");
   const seen=new Set();
-  for(const s of steps){if(!s||!TASK.test(s.taskId)||!SESSION.test(s.sessionId)||seen.has(s.taskId))throw Error("Each step needs a distinct task ID and valid saved session ID.");seen.add(s.taskId);}
+  for(const s of steps){if(!s||typeof s.taskId!=="string"||typeof s.sessionId!=="string"||!TASK.test(s.taskId)||!SESSION.test(s.sessionId)||seen.has(s.taskId))throw Error("Each step needs a distinct task ID and valid saved session ID.");seen.add(s.taskId);}
   return steps.map(s=>({taskId:s.taskId,sessionId:s.sessionId}));
 }
 async function write(dir,file,record){await fs.writeFile(path.join(dir,file),JSON.stringify(record,null,2)+"\n",{flag:"wx",mode:0o600});}
