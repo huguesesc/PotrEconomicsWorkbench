@@ -5,6 +5,7 @@
   const names={files:"Files",notes:"Notes",graph:"Graph",figures:"Figures",data:"Data",links:"Links",sessions:"Sessions",tools:"Tools"};
   let inventory=null,state=null,stored=vscode.getState(),query="",noteQuery="",figureQuery="",dataQuery="",preview=null,sequence=0,expected=0,summary=null,selectedFigure="",selectedData="";
   let zoom={x:0,y:0,k:1},preferred=null;
+  let profile=null,profileSequence=0,profileExpected=0,profileId="",figureMode="saved",estimateFiles=[],estimateChoice="",estimateResult=null,estimateTerm="",estimateSequence=0,estimateExpected=0,toolkitView=false,toolCatalog=null,skillPreview=null,installResults=[];
   let activeFile=null,linkTarget="",linkReport=null,linkRequest=0,linkExpected=0,followEditor=true,sessionList=[];
   const post=(type,props={})=>vscode.postMessage({type,...props});
   function el(tag,cls,text){const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=String(text);return node;}
@@ -160,7 +161,72 @@
     }
     draw();
   }
+
+  function profileNumber(v){return v===null||v===undefined?"—":Number(v).toLocaleString("en-US",{maximumSignificantDigits:6});}
+  function dataProfile(){
+    if(!profile||profile.id!==profileId)return null;
+    const box=section("Dataset profile · DuckDB",profile.id+" · "+profile.version);
+    box.classList.add("dataset-profile");
+    const counts=el("div","metrics");add(counts,detail("Rows read",profile.rows),detail("Columns",profile.columnCount),detail("Shown",profile.columns.length));
+    box.append(counts);
+    box.append(el("p","notice",profile.moreRows?"Prefix limited to 10,000 rows — not representative.":"Engine returned no further row in this bounded query; not a validation of data quality."));
+    const wrap=el("div","table-scroll profile-scroll"),table=el("table"),body=el("tbody"),header=el("tr");
+    ["Column / type","Null","Distinct","Numeric n","Mean","SD","Min","Max"].forEach(x=>header.append(el("th","",x)));body.append(header);
+    for(const c of profile.columns){
+      const tr=el("tr");
+      [c.name+" · "+c.type,c.missing+(c.nonfinite?" + "+c.nonfinite+" nonfinite":""),(c.distinctCapped?"≥":"")+c.distinct,c.numericN,profileNumber(c.mean),profileNumber(c.sd),profileNumber(c.min),profileNumber(c.max)].forEach(x=>tr.append(el("td","",x)));body.append(tr);
+    }
+    table.append(body);wrap.append(table);box.append(wrap);box.append(el("p","muted",profile.notice));return box;
+  }
+  function estimates(){
+    const box=section("Compare fitted model results","Select up to four standardized estimate CSVs. No model is fitted by this viewer.");
+    const select=el("select","select");select.setAttribute("aria-label","Estimate CSV");
+    const empty=el("option","","Choose an estimate CSV…");empty.value="";select.append(empty);
+    for(const f of inventory.files.filter(f=>/\.csv$/i.test(f.id))){const o=el("option","",f.id);o.value=f.id;select.append(o);}
+    select.value=estimateChoice;select.addEventListener("change",()=>estimateChoice=select.value);
+    const controls=el("div","toolbar");
+    add(controls,button("Add file",()=>{if(!estimateChoice||estimateFiles.includes(estimateChoice)||estimateFiles.length>=4)return;estimateFiles.push(estimateChoice);estimateResult=null;estimateExpected=++estimateSequence;render();}),button("Compare",()=>{if(!estimateFiles.length){status("Choose estimate CSVs first.",true);return;}estimateExpected=++estimateSequence;estimateResult=null;post("compareAssets",{ids:estimateFiles,request:estimateExpected});status("Reading supplied coefficient tables…");},"primary"));
+    add(box,select,controls);
+    for(const id of estimateFiles){const r=el("div","file-row");add(r,el("span","path",id),button("Remove",()=>{estimateFiles=estimateFiles.filter(f=>f!==id);estimateResult=null;estimateExpected=++estimateSequence;render();}));box.append(r);}
+    main.append(box);
+    if(!estimateResult)return;
+    const v=window.PotrCoefficients.coefficientView(estimateResult,estimateTerm);estimateTerm=v.selected;
+    const result=section("Coefficient comparison","Term: "+v.selected);
+    result.classList.add("coefficient-results");
+    const term=el("select","select");term.setAttribute("aria-label","Coefficient term");
+    for(const t of v.terms){const o=el("option","",t);o.value=t;term.append(o);}
+    term.value=v.selected;term.addEventListener("change",()=>{estimateTerm=term.value;render();});result.append(term);
+    const width=330,left=22,right=312,h=Math.max(95,v.rows.length*30+44),y=i=>18+i*30,xx=f=>left+(right-left)*f;
+    const plot=svg("svg",{viewBox:"0 0 "+width+" "+h,class:"coefficient-plot",role:"img","aria-label":"Coefficient estimates with supplied confidence intervals"});
+    plot.append(svg("line",{x1:xx(v.zero),x2:xx(v.zero),y1:5,y2:h-24,class:"zero-line"}));
+    v.rows.forEach((r,i)=>{
+      const yy=y(i);if(r.interval){plot.append(svg("line",{x1:xx(r.interval[0]),x2:xx(r.interval[1]),y1:yy,y2:yy,class:"coef-interval"}));for(const p of r.interval)plot.append(svg("line",{x1:xx(p),x2:xx(p),y1:yy-4,y2:yy+4,class:"coef-interval"}));}
+      const dot=svg("circle",{cx:xx(r.point),cy:yy,r:4.5,class:"coef-point"});dot.append(svg("title",{},r.model+" · "+r.estimate));plot.append(dot,svg("text",{x:3,y:yy+3,class:"coef-index"},String(i+1)));
+    });
+    plot.append(svg("line",{x1:left,x2:right,y1:h-22,y2:h-22,class:"axis"}),svg("text",{x:left,y:h-7,"text-anchor":"start",class:"axis-label"},profileNumber(v.min)),svg("text",{x:right,y:h-7,"text-anchor":"end",class:"axis-label"},profileNumber(v.max)));
+    result.append(plot);
+    v.rows.forEach((r,i)=>{const a=el("div","estimate-row");add(a,el("strong","",String(i+1)+". "+r.model+" · "+profileNumber(r.estimate)),el("small","path",r.source),el("small","muted","SE "+profileNumber(r.stdError)+(r.interval?" · CI ["+profileNumber(r.ciLower)+", "+profileNumber(r.ciUpper)+"]"+(r.ci_level?" ("+r.ci_level+")":""):" · No supplied CI")+(r.nobs?" · N="+r.nobs:"")),el("small","muted",[r.sample,r.estimand,r.inference,r.specification].filter(Boolean).join(" · ")||"Metadata not recorded"));result.append(a);});
+    if(v.total>v.rows.length)result.append(el("p","notice","Showing "+v.rows.length+" / "+v.total+" matching estimates."));
+    result.append(el("p","notice",v.notice));main.append(result);
+  }
+  function toolkit(){
+    const box=section("Scientific toolkit","Reviewed GitHub references and original research skills. Optional external packages are never installed automatically.");
+    const controls=el("div","toolbar");add(controls,button("Install skills",()=>post("installSkills"),"primary"),button("Copy R/Python exporters",()=>post("installKit")),button("Back to workspace",()=>{toolkitView=false;render();}));
+    box.append(controls);main.append(box);
+    if(installResults.length){const s=section("Last local installation");for(const item of installResults)s.append(el("p","path",(item.path||item.id)+" · "+item.status));main.append(s);}
+    if(!toolCatalog){main.append(blank("Loading reviewed tool catalog…"));return;}
+    const skillList=section("Research skills",toolCatalog.skills.length+" original, project-local instruction packs");
+    for(const s of toolCatalog.skills){const r=el("div","file-row skill-row"),info=el("div","file-content");add(info,el("strong","",s.name),el("small","muted",s.description));add(r,info,button("Read",()=>post("previewSkill",{name:s.name})));skillList.append(r);}
+    main.append(skillList);
+    if(skillPreview){const s=section(skillPreview.name,"Text only; review before installing.");s.append(el("pre","skill-text",skillPreview.text));main.append(s);}
+    const catalog=section("Upstream tools",toolCatalog.sources.length+" repositories evaluated · status describes actual integration scope");
+    for(const s of toolCatalog.sources){const r=el("div","file-row catalog-row"),info=el("div","file-content");add(info,el("strong","",s.name+" · "+s.status),el("small","muted",s.note));add(r,info,button("GitHub",()=>post("openToolkitSource",{repo:s.repo})));catalog.append(r);}
+    catalog.append(el("p","notice",toolCatalog.notice));main.append(catalog);
+  }
+
   function figureTab(){
+    const mode=el("div","toolbar");add(mode,button("Saved figures",()=>{figureMode="saved";render();},figureMode==="saved"?"primary":""),button("Compare models",()=>{figureMode="estimates";render();},figureMode==="estimates"?"primary":""));main.append(mode);
+    if(figureMode==="estimates"){estimates();return;}
     const controls=el("div","toolbar");add(controls,button("Live plots",()=>post("livePlots"),"primary"),button("Refresh",()=>post("refresh")));
     main.append(controls);
     if(preview?.kind==="figure"&&preview.preview.id===selectedFigure){
@@ -180,6 +246,7 @@
     draw();
   }
   function dataTab(){
+    const report=dataProfile();if(report)main.append(report);
     if(preview?.kind==="table"&&preview.preview.id===selectedData){
       const p=preview.preview,box=el("section","preview-panel"),wrap=el("div","table-scroll"),table=el("table"),body=el("tbody");
       p.rows.forEach((r,i)=>{const tr=el("tr");r.forEach(cell=>tr.append(el(i===0?"th":"td","",cell.length>160?cell.slice(0,157)+"…":cell)));body.append(tr);});
@@ -194,6 +261,7 @@
       for(const f of files.slice(0,150)){
         const a=[el("span","muted",size(f.bytes))];
         if(/\.(csv|tsv)$/i.test(f.id))a.push(button("Preview",()=>{selectedData=f.id;request(f.id);}));
+        if(/\.(csv|tsv|parquet)$/i.test(f.id))a.push(button("Profile",()=>{profileId=f.id;profile=null;profileExpected=++profileSequence;post("profileDataset",{id:f.id,request:profileExpected});status("Running bounded local DuckDB profile…");}));
         list.append(row(f,a));
       }
       if(!files.length)list.append(blank("No indexed datasets."));
@@ -251,12 +319,14 @@
   }
 
   function tools(){
+    if(toolkitView){toolkit();return;}
     const s=section("Research workspace","Open the larger lab only when you need it.");
     const grid=el("div","metrics"),counts=inventory.counts;
     add(grid,detail("Scripts",counts.script||0),detail("Notes",inventory.graph.nodes.length),detail("Data",counts.data||0),detail("Figures",counts.figure||0));
     if(summary)add(grid,detail("Experiments",summary.experiments),detail("Tracked runs",summary.runs),detail("Tasks",summary.tasks));s.append(grid);
     const controls=el("div","tool-grid");
     for(const [name,action,style] of [["Research dashboard","dashboard","primary"],["New experiment","newExperiment",""],["New note","newNote",""],["AI terminal","agent",""],["Project shell","shell",""],["Scientific console","console",""],["Live plots","livePlots",""],["Variables","variables",""],["Native Explorer","explorer",""],["Restore native layout","restore",""]])controls.append(button(name,()=>post(action),style));
+    controls.append(button("Scientific toolkit",()=>{toolkitView=true;render();post("toolkit");},"primary"));
     s.append(controls);main.append(s);
     if(inventory.warnings.length||summary?.warnings?.length){const notices=section("Index notices");[...inventory.warnings,...(summary?.warnings||[])].slice(0,10).forEach(w=>notices.append(el("p","notice",w)));main.append(notices);}
   }
@@ -274,11 +344,11 @@
     else if(m.type==="error")status(m.message,true);
     else if(m.type==="notice")status(m.message);
     else if(m.type==="reset"||m.type==="noProject"){
-      inventory=null;state=null;preview=null;summary=null;expected=++sequence;preferred=null;activeFile=null;linkTarget="";linkReport=null;linkExpected=++linkRequest;sessionList=[];followEditor=true;$("project").textContent="Choose a project";status("Choose an open project.");render();
+      inventory=null;state=null;preview=null;summary=null;profile=null;profileId="";profileExpected=++profileSequence;estimateFiles=[];estimateChoice="";estimateResult=null;estimateExpected=++estimateSequence;figureMode="saved";toolkitView=false;skillPreview=null;installResults=[];expected=++sequence;preferred=null;activeFile=null;linkTarget="";linkReport=null;linkExpected=++linkRequest;sessionList=[];followEditor=true;$("project").textContent="Choose a project";status("Choose an open project.");render();
     }else if(m.type==="state"){
       const changed=state?.rootKey!==m.rootKey;
       inventory=m.inventory;state=M.restoreState(state||stored,m.rootKey,inventory.files);
-      if(changed){activeFile=null;linkTarget="";linkReport=null;linkExpected=++linkRequest;sessionList=[];followEditor=true;query=noteQuery=figureQuery=dataQuery="";preview=null;summary=null;selectedFigure=selectedData="";expected=++sequence;zoom={x:0,y:0,k:1};}
+      if(changed){profile=null;profileId="";profileExpected=++profileSequence;estimateFiles=[];estimateChoice="";estimateResult=null;estimateExpected=++estimateSequence;figureMode="saved";toolkitView=false;skillPreview=null;installResults=[];activeFile=null;linkTarget="";linkReport=null;linkExpected=++linkRequest;sessionList=[];followEditor=true;query=noteQuery=figureQuery=dataQuery="";preview=null;summary=null;selectedFigure=selectedData="";expected=++sequence;zoom={x:0,y:0,k:1};}
       if(M.tabs.includes(m.preferredTab))state.tab=m.preferredTab;
       else if(preferred&&M.tabs.includes(preferred))state.tab=preferred;
       preferred=null;persist();render();status(inventory.files.length+" files · "+inventory.graph.nodes.length+" notes"+(inventory.truncated?" · bounded index":""));
@@ -288,6 +358,11 @@
     else if(m.type==="summary"){summary=m.summary;if(state?.tab==="tools")render();}
     else if(m.type==="context"){const changed=activeFile!==m.activeFile;activeFile=m.activeFile;sessionList=m.sessions||[];if(state?.tab==="sessions")render();if(state?.tab==="links"&&followEditor&&changed){linkReport=null;render();loadLinks();}}
     else if(m.type==="linkedAssets"&&m.request===linkExpected){linkReport=m.result;if(state?.tab==="links")render();}
+    else if(m.type==="profileResult"&&m.request===profileExpected){profile=m.profile;if(state?.tab==="data")render();status("Local dataset profile ready");}
+    else if(m.type==="coefficientResults"&&m.request===estimateExpected){estimateResult=m.comparison;if(state?.tab==="figures")render();status("Supplied coefficient tables loaded");}
+    else if(m.type==="toolkit"){toolCatalog=m.catalog;if(state?.tab==="tools"&&toolkitView)render();}
+    else if(m.type==="skillPreview"){skillPreview=m.skill;if(state?.tab==="tools"&&toolkitView)render();}
+    else if(m.type==="toolkitInstall"){installResults=m.installed;if(state?.tab==="tools"&&toolkitView)render();status("Local installation complete; existing files preserved.");}
   });
   if(document.documentElement.dataset.potrTest==="true")window.addEventListener("potrGuiTestResult",e=>post("potrGuiTestResult",{result:e.detail}));
   render();post("ready");

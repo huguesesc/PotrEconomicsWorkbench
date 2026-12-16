@@ -2,7 +2,9 @@
 const vscode=require("vscode"),crypto=require("node:crypto");
 const {scanWorkspace,resolveFile,previewTable,previewFigure}=require("./workspace");
 const {listRuns}=require("./runner"),{listTasks}=require("./tasks");
-const {listExperiments}=require("./research");
+const {listExperiments,compareEstimates}=require("./research");
+const {profileDataset,installScientificKit}=require("./science");
+const toolkit=require("./toolkit");
 const {tabs}=require("../media/resources-model");
 const {linkedAssets,markdownLink}=require("./asset-links");
 const path=require("node:path");
@@ -24,6 +26,7 @@ function html(webview,context){
     '<body><header><div class="brand"><strong>Potr</strong><span id="project">Choose a project</span></div><div class="header-actions"><button id="choose" type="button" title="Choose project">Project</button><button id="refresh" type="button" title="Refresh project files">Refresh</button></div></header>',
     '<nav id="tabs" aria-label="Resources"></nav><main id="main"><p class="empty">Reading the project inventory…</p></main><footer><span id="status" role="status">Local research workspace</span></footer>',
     '<script nonce="'+nonce+'" src="'+asset("media","resources-model.js")+'"></script>',
+    '<script nonce="'+nonce+'" src="'+asset("media","coefficients.js")+'"></script>',
     '<script nonce="'+nonce+'" src="'+asset("media","resources.js")+'"></script>',
     testing?'<script nonce="'+nonce+'" src="'+asset("test","gui-driver.js")+'"></script>':"",
     '</body></html>'
@@ -136,6 +139,39 @@ class ResourceProvider{
           else if(/\.(png|jpe?g|gif|webp)$/i.test(id)){preview=await previewFigure(root,id);kind="figure";}
           else throw Error("Use the native editor for this file type.");
           if(valid())await this.send({type:"preview",kind,preview,request});
+        }else if(m.type==="profileDataset"){
+          const id=this.indexed(m.id),request=m.request;
+          if(!Number.isSafeInteger(request)||request<1)throw Error("Invalid profile request.");
+          if(this.profileJob)throw Error("A dataset profile is already running.");
+          const job=profileDataset(root,id);this.profileJob=job;
+          try{const profile=await job;if(valid())await this.send({type:"profileResult",profile,request});}
+          finally{if(this.profileJob===job)this.profileJob=null;}
+        }else if(m.type==="compareAssets"){
+          if(!Array.isArray(m.ids)||m.ids.length<1||m.ids.length>4)throw Error("Select one to four estimate CSV files.");
+          if(!Number.isSafeInteger(m.request)||m.request<1)throw Error("Invalid comparison request.");
+          const result=await compareEstimates(root,m.ids.map(id=>this.indexed(id)));
+          if(valid())await this.send({type:"coefficientResults",comparison:result,request:m.request});
+        }else if(m.type==="toolkit"){
+          if(valid())await this.send({type:"toolkit",catalog:toolkit.catalog()});
+        }else if(m.type==="previewSkill"){
+          const skill=toolkit.skillByName(m.name);
+          if(valid())await this.send({type:"skillPreview",skill});
+        }else if(m.type==="installSkills"){
+          const chosen=await vscode.window.showQuickPick(toolkit.skills.map(s=>({label:s.name,description:s.description,name:s.name})),{canPickMany:true,placeHolder:"Choose original Potr research skills (text only)"});
+          if(!chosen?.length||!valid())return;
+          const destination=await vscode.window.showQuickPick([{label:"Shared .agents/skills (Codex / OpenCode)",id:"agents"},{label:"Claude Code .claude/skills",id:"claude"},{label:"OpenCode .opencode/skills",id:"opencode"}],{placeHolder:"Choose ONE project discovery root; avoid duplicate skill IDs"});
+          if(!destination||!valid())return;
+          if(await vscode.window.showWarningMessage("Create "+chosen.length+" reviewed text-only skills under the selected project discovery root? Existing skill directories are preserved. Agents may load these instructions in future sessions.",{modal:true},"Install selected skills")!=="Install selected skills"||!valid())return;
+          const installed=await toolkit.installSkills(root,destination.id,chosen.map(s=>s.name));
+          if(valid())await this.send({type:"toolkitInstall",installed});
+        }else if(m.type==="installKit"){
+          if(await vscode.window.showWarningMessage("Copy two local R/Python result-export helper files into scripts/potr-tools? Existing files are preserved. No package is installed or script executed.",{modal:true},"Copy exporters")!=="Copy exporters"||!valid())return;
+          const installed=await installScientificKit(root);
+          if(valid()){await this.send({type:"toolkitInstall",installed});this.invalidate();}
+        }else if(m.type==="openToolkitSource"){
+          const source=toolkit.sources.find(s=>s.repo===m.repo);
+          if(!source)throw Error("Unknown catalog source.");
+          if(valid())await vscode.env.openExternal(vscode.Uri.parse(source.url));
         }else if(m.type==="linkedAssets"){
           const id=this.indexed(m.id),request=m.request;
           if(!Number.isSafeInteger(request)||request<1)throw Error("Invalid link request.");
