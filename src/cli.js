@@ -11,8 +11,8 @@ const spec={
   status:common,graph:common,doctor:common,lock:common,runs:common,tasks:common,
   toolkit:common,profile:{...common,file:string},"skill-preview":{...common,name:string},"install-skills":{...common,target:string,name:multi,yes:boolean},"install-kit":{...common,yes:boolean},
   "experiment-create":{...common,name:string},
-  run:{...common,script:string,input:multi,experiment:string,yes:boolean},
-  "verify-run":{...common,id:string},
+  run:{...common,script:string,input:multi,output:multi,experiment:string,yes:boolean},
+  "verify-run":{...common,id:string},"verify-outputs":{...common,id:string},
   "task-create":{...common,title:string,goal:string,criteria:string,assignee:string,dependency:multi,reference:multi,experiment:string,run:string},
   "task-inspect":{...common,id:string},
   "task-transition":{...common,id:string,revision:string,to:string,reason:string,evidence:multi},
@@ -26,8 +26,9 @@ const HELP=[
   "  init --parent DIR --name SLUG        create a new project",
   "  status | graph | doctor | lock      project inventory, graph, tools or lock",
   "  experiment-create --name SLUG        create experiment note",
-  "  run --script FILE [--input FILE ...] [--experiment NOTE] --yes",
+  "  run --script FILE [--input FILE ...] [--output outputs/FILE ...] [--experiment NOTE] --yes",
   "  runs | verify-run --id RUN           list records or check declared input hashes",
+  "  verify-outputs --id RUN              compare recorded output fingerprints",
   "  toolkit | profile --file DATASET     list reviewed tools or profile local data",
   "  skill-preview --name SKILL           show bundled text instructions",
   "  install-skills --target agents|claude|opencode --name SKILL ... --yes",
@@ -70,13 +71,14 @@ async function main(argv){
     case "verify-run":{
       const result=await verifyRun(root,required(v.id,"id"));out(result);if(!result.allMatch)process.exitCode=2;break;
     }
+    case "verify-outputs":{const report=await runner.verifyRunOutputs(root,required(v.id,"id"));out(report);if(!report.allMatch)process.exitCode=2;break;}
     case "run":{
       if(!v.yes)throw Error("Explicit --yes is required to execute local code.");
       let running=null,interrupted=false;
       const signal=()=>{interrupted=true;if(running)void runner.cancelRun(root,running.id).catch(()=>{});};
       process.on("SIGINT",signal);process.on("SIGTERM",signal);
       try{
-        running=await runner.startRun(root,{script:required(v.script,"script"),inputs:v.input||[],experiment:v.experiment||null});
+        running=await runner.startRun(root,{script:required(v.script,"script"),inputs:v.input||[],outputs:v.output||[],experiment:v.experiment||null});
         if(interrupted)await runner.cancelRun(root,running.id).catch(()=>{});
         const finish=await running.done;out({id:running.id,start:running.start,finish});
         if(finish.status!=="succeeded"||!finish.persisted||!finish.lockReleased)process.exitCode=1;
