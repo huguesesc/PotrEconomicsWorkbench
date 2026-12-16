@@ -64,3 +64,9 @@
 - [x] Preserve complete dashboard, task ledger and portable CLI as optional tools.
 - [ ] Validate actual pane placement, graphical swap/return, live runtime and cross-platform packages.
 - [ ] Explore standalone host only after native workflow usability is established.
+
+## M6 — Scientific toolkit (v0.7)
+- [x] Review 24 upstream repositories and document licensing and API decisions.
+- [x] Optional DuckDB data profiles, R/Python fitted result exporters, coefficient comparison, original research skills and CLI.
+- [ ] Verify real upstream integration and new GUI run; review dependencies before a production release.
+- [ ] Native ACP session protocols, advanced diagnostic plots, full-data pipelines and Zotero attachment/annotation integration remain future work.

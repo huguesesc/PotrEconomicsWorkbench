@@ -1,6 +1,6 @@
 # Potr Economics Workbench
 
-**Version 0.6.0 — linked research assets and execution sessions (development preview).**
+**Version 0.7.0 — scientific toolkit and research skills (development preview).**
 
 Potr is an independent Positron-compatible extension for local-first economics and empirical research. Open a workspace, then select **Potr Economics → Open Four-pane Research Workspace** or use `Ctrl+Alt+P` (`Cmd+Alt+P` on macOS).
 
@@ -68,3 +68,12 @@ Positron command IDs are checked against the pinned host source and feature-dete
 ## Linked research and execution sessions (v0.6)
 
 The docked Links tab follows the active indexed editor, or lets you select an asset. It shows incoming and outgoing explicit saved Markdown references to scripts, datasets, figures, notes and other indexed files. Supported forms: basic inline relative Markdown links and explicit-extension non-note wikilinks. No inferred code dependencies. Copy a relative Markdown link for a chosen destination note; Potr never silently edits a note. Sessions lists actual host terminals whose launch directory matches the project, plus a clearly labelled unknown-directory group. Focus an existing terminal without sending input, or deliberately launch a new shell/provider. Host-managed persistence is not provider-session reconstruction. No prompts or credentials are captured.
+
+## Scientific toolkit (v0.7)
+
+- **Data → Profile:** optional DuckDB in Python on PATH; profiles local CSV, TSV, Parquet (2 GiB maximum; first 10,000 rows, 40 columns; approximate capped distinct counts; numeric means and sample SD). No raw row values copied in the profile. No remote paths, arbitrary SQL, extension installs or automatic packages. Use normal Preview if DuckDB is not available. Install in your chosen Python environment, not automatically: `python -m pip install duckdb` (use python3 on POSIX).
+- **Figures → Compare models:** select up to four standardized estimate CSVs; plot actual point estimates and supplied CI bounds by term. Missing bounds remain missing. Inspect sample, estimand, inference and level before comparing.
+- **Tools → Scientific toolkit:** 24 reviewed upstream references, nine original Agent Skills, previews and explicit project-local install to one selected skills directory. Copy two original exporter helpers into scripts/potr-tools. No existing files overwritten and no upstream code vendored.
+- **CLI:** `node src/cli.js toolkit`, `node src/cli.js profile --file data/example.csv`, `node src/cli.js install-kit --yes`, `node src/cli.js install-skills --target agents --name potr-data-audit --yes`.
+
+See the [integration survey](docs/research/2026-12-16-integration-survey.md) and [scientific toolkit guide](docs/SCIENTIFIC_TOOLKIT.md) for precise scopes, examples and testing.

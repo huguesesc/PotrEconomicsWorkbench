@@ -25,8 +25,40 @@ jobs:
           python-version: '3.12'
       - run: npm run check
 
+  scientific-python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pinned integration-test packages (CI only)
+        run: |
+          python -m pip install --only-binary=:all: duckdb==2.0.1 statsmodels==0.15.0 pyfixest==0.70.1
+      - run: python -B test/science-integration.py
+
+  scientific-r:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - name: Install fixest in isolated CI runner
+        run: Rscript -e 'install.packages("fixest"); stopifnot(requireNamespace("fixest",quietly=TRUE)); print(packageVersion("fixest"))'
+      - run: Rscript test/science-integration.R --require-fixest
+
   package:
-    needs: checks
+    needs: [checks, scientific-python, scientific-r]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -52,6 +84,8 @@ jobs:
                           'extension/media/dashboard.css', 'extension/media/dashboard.js',
                           'extension/src/layout.js', 'extension/src/resources.js', 'extension/media/resources-model.js',
                           'extension/media/resources.js', 'extension/media/resources.css', 'extension/src/asset-links.js', 'extension/src/sessions.js',
+                          'extension/src/science.js', 'extension/src/toolkit.js', 'extension/media/coefficients.js',
+                          'extension/src/science/duckdb_profile.py', 'extension/src/science/potr_estimates.py', 'extension/src/science/potr_estimates.R',
                           'extension/media/potr.svg', 'extension/readme.md'}
               assert required <= names, required - names
               allowed = required | {'[Content_Types].xml', 'extension.vsixmanifest', 'extension/.gitignore', 'extension/.vscodeignore'}
