@@ -309,6 +309,23 @@ async function run() {
     await inspect(resources,".dock-run-audit",r=>r.text.includes("match · outputs/verified.txt")&&r.text.includes("not-recorded · outputs/absent.txt"),"Actual output verification");
     await capture("27-output-provenance");
     await record("output-provenance","Actual produced and missing output observations and current verification displayed in docked workspace");
+    // Real local ledger records from a synthetic ACP stdio subprocess; no authenticated provider.
+    const acp=require("../src/acp"),agentLedger=require("../src/agent-ledger");
+    // In the Electron extension host process.execPath is Electron, so use the Node executable on PATH.
+    const fixture=path.join(__dirname,"fixtures","acp-peer.js");
+    const agentOptions={authorized:true,transportFactory:(cwd,signal)=>acp.startTransport("node",[fixture],{cwd,signal,requestMs:5000})};
+    const managed=await agentLedger.createSession(root,"opencode",agentOptions);
+    const turn=await agentLedger.sendTurn(root,managed.id,{message:"Review the synthetic example."},agentOptions);
+    assert.equal(turn.status,"completed");
+    await click(resources,'#tabs [data-tab="sessions"]');
+    await click(resources,"button","Managed sessions");
+    await inspect(resources,'[data-agent="'+managed.id+'"]',r=>r.text.includes("1 turns"),"Saved managed session");
+    await click(resources,'[data-agent="'+managed.id+'"] button',"Inspect");
+    await inspect(resources,'[data-turn="'+turn.start.id+'"]',r=>r.text.includes("completed"),"Saved turn history");
+    await click(resources,'[data-turn="'+turn.start.id+'"] button',"Read response");
+    await inspect(resources,".managed-response",r=>r.text.includes("Synthetic agent review response.")&&r.text.includes("1 permission requests denied"),"Synthetic subprocess response rendered");
+    await capture("28-managed-agent-session");
+    await record("managed-agent-session","Actual ACP fixture subprocess record, session history and response displayed; no external provider contacted");
     await fs.writeFile(path.join(output,"COMPLETE.txt"),"Desktop smoke checks passed. No provider credentials or personal data used.\n");
   } catch(error) {
     try { await capture("99-failure"); } catch (_) {}
