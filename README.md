@@ -1,6 +1,6 @@
 # Potr Economics Workbench
 
-**Version 0.9.0 — managed research agents (development preview).**
+**Version 0.11.0 — reviewed multi-agent missions (development preview).**
 
 Potr is an independent Positron-compatible extension for local-first economics and empirical research. Open a workspace, then select **Potr Economics → Open Four-pane Research Workspace** or use `Ctrl+Alt+P` (`Cmd+Alt+P` on macOS).
 
@@ -91,3 +91,7 @@ Sessions → Managed sessions uses installed OpenCode ACP v1. Explicitly create 
 ## v0.10 experimental multi-provider ACP
 
 Managed sessions support fixed installed ACP executables: opencode acp, codex-acp and claude-agent-acp. Each provider keeps its own session identity; task assignment must match. No automatic installation or authentication. Native executable on absolute PATH outside project required (Windows .exe; npm shell shims unsupported). Codex and Claude adapters require real installed-provider compatibility testing; synthetic ACP tests only. Existing permission and consent boundaries remain.
+
+## v0.11 Research missions
+
+Create an ordered plan of existing tasks and saved provider sessions. Each step is prepared, explicitly dispatched with the reviewed prompt fingerprint, and independently reviewed before the next step can be sent. Only an operator-written handoff is transmitted to the next provider; no raw response is forwarded automatically. See docs/MISSIONS.md. CLI: mission-new, mission-list, mission-inspect, mission-prepare, mission-dispatch, mission-review. Existing task statuses are never advanced automatically.

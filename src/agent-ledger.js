@@ -87,13 +87,20 @@ async function taskPrompt(root,id,revision,provider="opencode"){
   if(after.revision!==revision)throw Error("Task changed while preparing brief.");
   return text;
 }
+async function composeTaskPrompt(root,id,revision,provider,context){
+  const brief=await taskPrompt(root,id,revision,provider);
+  if(context===undefined)return brief;
+  if(typeof context!=="string"||!context.trim()||Buffer.byteLength(context)>16000||context.includes("\0"))throw Error("Invalid reviewed mission context.");
+  return brief+"\n## Reviewed mission context\n"+context+"\n";
+}
 async function sendTurn(root,id,request,opts={}){
   if(opts.authorized!==true)throw Error("Explicit authorization is required to send an agent prompt.");
   const canonical=await fs.realpath(root),s=await getSession(canonical,id),dir=await sessionDir(canonical,id);
   if(!s.loadSupported)throw Error("This agent did not advertise session loading.");
   const hasTask=request.taskId!==undefined,hasMessage=request.message!==undefined;
   if(hasTask===hasMessage)throw Error("Provide either one task revision or one message.");
-  const text=hasTask?await taskPrompt(canonical,request.taskId,request.revision,s.provider):request.message;
+  if(!hasTask&&request.context!==undefined)throw Error("Mission context requires a task.");
+  const text=hasTask?await composeTaskPrompt(canonical,request.taskId,request.revision,s.provider,request.context):request.message;
   if(typeof text!=="string"||!text.trim()||Buffer.byteLength(text)>MAX_REPLY)throw Error("Prompt must be nonempty and at most 128 KiB.");
   const hash=crypto.createHash("sha256").update(text).digest("hex");
   if(request.expectedHash&&request.expectedHash!==hash)throw Error("Reviewed prompt changed; inspect it again.");
@@ -125,4 +132,4 @@ async function sendTurn(root,id,request,opts={}){
     }
   }
 }
-module.exports={providers,createSession,listSessions,getSession,listTurns,getTurn,taskPrompt,sendTurn};
+module.exports={providers,createSession,listSessions,getSession,listTurns,getTurn,taskPrompt,composeTaskPrompt,sendTurn};
