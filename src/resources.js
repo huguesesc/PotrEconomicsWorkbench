@@ -206,10 +206,11 @@ class ResourceProvider{
           }
         }else if(m.type==="agentTaskDraft"){
           if(!Number.isSafeInteger(m.request)||m.request<1)throw Error("Invalid task request.");
+          const session=await agentLedger.getSession(root,m.id);
           const list=await listTasks(root);
-          const picked=await vscode.window.showQuickPick(list.items.filter(t=>t.assignee==="opencode"&&["ready","in-progress","review"].includes(t.status)).map(t=>({label:t.title,description:"Revision "+t.revision+" · "+t.status,id:t.id,revision:t.revision})),{placeHolder:"Choose a ready/in-progress/review task assigned to OpenCode"});
+          const picked=await vscode.window.showQuickPick(list.items.filter(t=>t.assignee===session.provider&&["ready","in-progress","review"].includes(t.status)).map(t=>({label:t.title,description:"Revision "+t.revision+" · "+t.status,id:t.id,revision:t.revision})),{placeHolder:"Choose a ready/in-progress/review task assigned to "+session.provider});
           if(!picked||!valid())return;
-          const text=await agentLedger.taskPrompt(root,picked.id,picked.revision);
+          const text=await agentLedger.taskPrompt(root,picked.id,picked.revision,session.provider);
           if(valid())await this.send({type:"agentTaskDraft",task:{id:picked.id,revision:picked.revision,text,hash:crypto.createHash("sha256").update(text).digest("hex")},request:m.request});
         }else if(m.type==="agentCancel"){
           const job=this.agentOperation;
@@ -219,11 +220,14 @@ class ResourceProvider{
           const controller=new AbortController(),job={controller,root};
           this.agentOperation=job;
           try{
-            let request=null;
-            if(m.type==="agentSend"){
-              await agentLedger.getSession(root,m.id);
+            let request=null,provider;
+            if(m.type==="agentNew"){
+              const selected=await vscode.window.showQuickPick(Object.entries(agentLedger.providers).map(([id,s])=>({id,label:s.label,description:s.binary})),{placeHolder:"Choose installed ACP provider"});
+              if(!selected||!valid())return;provider=selected.id;
+            }else{
+              provider=(await agentLedger.getSession(root,m.id)).provider;
               if(m.task){
-                const text=await agentLedger.taskPrompt(root,m.task.id,m.task.revision);
+                const text=await agentLedger.taskPrompt(root,m.task.id,m.task.revision,provider);
                 const hash=crypto.createHash("sha256").update(text).digest("hex");
                 if(hash!==m.task.hash)throw Error("Reviewed task changed; load it again.");
                 request={taskId:m.task.id,revision:m.task.revision,expectedHash:hash};
@@ -232,13 +236,13 @@ class ResourceProvider{
                 request={message:m.message};
               }
             }
-            const action=m.type==="agentNew"?"Create OpenCode session":"Send approved prompt";
-            if(await vscode.window.showWarningMessage("Launch installed OpenCode ACP in this project? Its configured providers, tools, plugins and permissions apply. It may read or change local files and contact external services. Potr rejects permission requests routed through its client; this is not a sandbox. Responses are saved in .potr/agent-sessions. Never submit restricted data without authorization.",{modal:true,detail:m.type==="agentSend"?"Review the exact prompt in the Sessions pane before confirming. Provider usage may incur charges.":"No prompt is sent by Potr during session creation."},action)!==action||!valid()||controller.signal.aborted)return;
+            const action=m.type==="agentNew"?"Create agent session":"Send approved prompt";
+            if(await vscode.window.showWarningMessage("Launch installed "+agentLedger.providers[provider].label+" ACP in this project? Its configured providers, tools, plugins and permissions apply. It may read or change local files and contact external services. Potr rejects permission requests routed through its client; this is not a sandbox. Responses are saved in .potr/agent-sessions. Never submit restricted data without authorization.",{modal:true,detail:m.type==="agentSend"?"Review the exact prompt in the Sessions pane before confirming. Provider usage may incur charges.":"No prompt is sent by Potr during session creation."},action)!==action||!valid()||controller.signal.aborted)return;
             localRoot(uri);
             await this.send({type:"agentBusy",busy:true});
             const opts={authorized:true,signal:controller.signal};
             if(m.type==="agentNew"){
-              const session=await agentLedger.createSession(root,"opencode",opts);
+              const session=await agentLedger.createSession(root,provider,opts);
               if(valid())await this.send({type:"agentChanged",id:session.id});
             }else{
               const result=await agentLedger.sendTurn(root,m.id,request,opts);

@@ -1,7 +1,7 @@
 name: Real Positron desktop preview
 on:
   push:
-    branches: ['feat/foundation-v0', 'feat/research-lab-v0.3', 'feat/research-operations-v0.4', 'feat/four-pane-workbench-v0.5', 'feat/linked-research-sessions-v0.6', 'feat/scientific-toolkit-v0.7', 'feat/output-provenance-v0.8', 'feat/agent-interop-v0.9']
+    branches: ['feat/foundation-v0', 'feat/research-lab-v0.3', 'feat/research-operations-v0.4', 'feat/four-pane-workbench-v0.5', 'feat/linked-research-sessions-v0.6', 'feat/scientific-toolkit-v0.7', 'feat/output-provenance-v0.8', 'feat/agent-interop-v0.9', 'feat/multi-provider-v0.10']
     paths:
       - 'src/**'
       - 'test/gui-smoke.js'

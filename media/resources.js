@@ -311,15 +311,15 @@
   }
   function readAgentTurn(turn){agentRecord=null;agentReadReq=++agentSeq;post("agentRead",{id:agentSelected,turn,request:agentReadReq});}
   function managedSessions(){
-    const s=section("Managed agent sessions","OpenCode ACP v1 · saved provider identity and local research handoffs. Uses your installed OpenCode configuration.");
-    const controls=el("div","toolbar"),create=button("+ OpenCode session",()=>post("agentNew"),"primary");
+    const s=section("Managed agent sessions","ACP v1 · OpenCode, Codex and Claude adapters. Uses your installed provider configuration.");
+    const controls=el("div","toolbar"),create=button("+ Agent session",()=>post("agentNew"),"primary");
     create.disabled=agentBusy;add(controls,button("Back to terminals",()=>{managedView=false;render();}),create,button("Refresh",refreshAgents));
     if(agentBusy)controls.append(button("Cancel operation",()=>post("agentCancel")));
     s.append(controls);main.append(s);
     const list=section("Saved sessions");
     for(const a of agentList?.items||[]){
       const r=el("div","file-row managed-session");r.dataset.agent=a.id;
-      const info=el("div","file-content");add(info,el("strong","","OpenCode · "+a.turns+" turns"),el("small","path",a.id),el("small","muted",a.locked?"Locked · inspect before recovery":a.loadSupported?"Resume supported":"Resume not advertised"));
+      const info=el("div","file-content");add(info,el("strong","",a.provider+" · "+a.turns+" turns"),el("small","path",a.id),el("small","muted",a.locked?"Locked · inspect before recovery":a.loadSupported?"Resume supported":"Resume not advertised"));
       add(r,info,button("Inspect",()=>loadAgent(a.id)));list.append(r);
     }
     if(!agentList?.items?.length)list.append(blank(agentList?"No managed sessions yet.":"Loading saved sessions…"));
@@ -327,7 +327,7 @@
     const current=agentList?.items.find(a=>a.id===agentSelected);
     if(!current)return;
     const prompt=section("Continue session",current.id);
-    const task=button("Load research task brief",()=>{agentDraftReq=++agentSeq;post("agentTaskDraft",{request:agentDraftReq});});task.disabled=agentBusy;
+    const task=button("Load research task brief",()=>{agentDraftReq=++agentSeq;post("agentTaskDraft",{id:agentSelected,request:agentDraftReq});});task.disabled=agentBusy;
     prompt.append(task);
     const area=el("textarea","agent-prompt");area.setAttribute("aria-label","Agent prompt");area.rows=6;area.maxLength=131072;area.placeholder="Type a research instruction or load a task brief.";
     area.value=agentTask?agentTask.text:agentDraft;area.readOnly=!!agentTask||agentBusy;

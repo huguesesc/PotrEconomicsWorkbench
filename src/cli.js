@@ -43,7 +43,7 @@ const HELP=[
   "  task-transition --id TASK --revision N --to STATE --reason TEXT [--evidence FILE ...]",
   "  task-assign --id TASK --revision N --to PROVIDER --reason TEXT",
   "  task-brief --id TASK                  output a Markdown brief, never send it",
-  "  agent-new --provider opencode --yes  create a saved ACP session",
+  "  agent-new --provider opencode|codex|claude --yes  create a saved ACP session",
   "  agent-list | agent-history --id AGENT | agent-read --id AGENT --turn TURN",
   "  agent-turn --id AGENT --message TEXT --yes",
   "  agent-turn --id AGENT --task TASK --revision N --yes (review task-brief first)",

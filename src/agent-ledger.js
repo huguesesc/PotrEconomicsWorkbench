@@ -2,13 +2,14 @@
 const fs=require("node:fs/promises"),path=require("node:path"),crypto=require("node:crypto");
 const {projectDir,uniqueId,readBounded}=require("./research"),tasks=require("./tasks");
 const {startTransport,validSessionId,MAX_REPLY}=require("./acp");
+const {providerSpec,providers}=require("./agent-providers");
 const SESSION=/^agent-[0-9TZ]+-[0-9a-f]{12}$/,TURN=/^turn-[0-9TZ]+-[0-9a-f]{12}$/;
 const rootHash=root=>crypto.createHash("sha256").update(root).digest("hex");
 function idCheck(id,regex=SESSION){if(typeof id!=="string"||!regex.test(id))throw Error("Invalid local agent record ID.");return id;}
 async function write(dir,file,record){await fs.writeFile(path.join(dir,file),JSON.stringify(record,null,2)+"\n",{flag:"wx",mode:0o600});}
 async function read(dir,file){const p=path.join(dir,file),stat=await fs.lstat(p);if(!stat.isFile()||stat.isSymbolicLink())throw Error("Invalid agent record file.");return JSON.parse((await readBounded(p,1024*1024)).toString("utf8"));}
-async function resolveExecutable(root){
-  const exe=process.platform==="win32"?"opencode.exe":"opencode";
+async function resolveExecutable(root,provider){
+  const spec=providerSpec(provider),exe=spec.binary+(process.platform==="win32"?".exe":"");
   for(const entry of (process.env.PATH||"").split(path.delimiter)){
     const dir=entry.replace(/^"|"$/g,"");if(!path.isAbsolute(dir))continue;
     try{
@@ -19,22 +20,23 @@ async function resolveExecutable(root){
       return file;
     }catch{}
   }
-  throw Error("Installed OpenCode executable not found on absolute PATH outside the project. On Windows use the native opencode.exe; shell shims are not supported.");
+  throw Error("Installed "+exe+" not found on absolute PATH outside the project. Shell shims are not supported.");
 }
-async function openAgent(root,opts){
-  if(opts.transportFactory)return opts.transportFactory(root,opts.signal);
-  return startTransport(await resolveExecutable(root),["acp"],{cwd:root,signal:opts.signal});
+async function openAgent(root,provider,opts){
+  const spec=providerSpec(provider);
+  if(opts.transportFactory)return opts.transportFactory(root,opts.signal,provider);
+  return startTransport(await resolveExecutable(root,provider),spec.args,{cwd:root,signal:opts.signal});
 }
 async function sessionDir(root,id){return projectDir(root,[".potr","agent-sessions",idCheck(id)]);}
 async function getSession(root,id){
   const canonical=await fs.realpath(root),dir=await sessionDir(canonical,id),s=await read(dir,"session.json");
-  if(s.schemaVersion!==1||s.id!==id||s.provider!=="opencode"||!validSessionId(s.providerSessionId)||s.rootHash!==rootHash(canonical)||typeof s.created!=="string")throw Error("Invalid agent record or project moved; session resume requires the original project location.");
+  if(s.schemaVersion!==1||s.id!==id||!Object.hasOwn(providers,s.provider)||!validSessionId(s.providerSessionId)||s.rootHash!==rootHash(canonical)||typeof s.created!=="string")throw Error("Invalid agent record or project moved; session resume requires the original project location.");
   return s;
 }
 async function createSession(root,provider,opts={}){
   if(opts.authorized!==true)throw Error("Explicit authorization is required to launch an ACP agent.");
-  if(provider!=="opencode")throw Error("Only OpenCode ACP v1 is implemented.");
-  const canonical=await fs.realpath(root),transport=await openAgent(canonical,opts);
+  providerSpec(provider);
+  const canonical=await fs.realpath(root),transport=await openAgent(canonical,provider,opts);
   try{
     const init=await transport.initialize(),providerSessionId=await transport.newSession();
     if(!validSessionId(providerSessionId))throw Error("Invalid provider session identity.");
@@ -75,10 +77,11 @@ async function listTurns(root,id){
   if(entries.length>100)warnings.push("Showing latest 100 turns.");
   return {items,warnings};
 }
-async function taskPrompt(root,id,revision){
+async function taskPrompt(root,id,revision,provider="opencode"){
+  const spec=providerSpec(provider);
   const t=await tasks.getTask(root,id);
   if(!Number.isSafeInteger(revision)||t.revision!==revision)throw Error("Task revision changed; review its brief again.");
-  if(t.assignee!=="opencode")throw Error("Assign this task to OpenCode explicitly before sending.");
+  if(t.assignee!==provider)throw Error("Assign this task to "+spec.label+" explicitly before sending.");
   if(!["ready","in-progress","review"].includes(t.status))throw Error("Task must be ready, in progress or in review.");
   const text=await tasks.taskBrief(root,id),after=await tasks.getTask(root,id);
   if(after.revision!==revision)throw Error("Task changed while preparing brief.");
@@ -90,7 +93,7 @@ async function sendTurn(root,id,request,opts={}){
   if(!s.loadSupported)throw Error("This agent did not advertise session loading.");
   const hasTask=request.taskId!==undefined,hasMessage=request.message!==undefined;
   if(hasTask===hasMessage)throw Error("Provide either one task revision or one message.");
-  const text=hasTask?await taskPrompt(canonical,request.taskId,request.revision):request.message;
+  const text=hasTask?await taskPrompt(canonical,request.taskId,request.revision,s.provider):request.message;
   if(typeof text!=="string"||!text.trim()||Buffer.byteLength(text)>MAX_REPLY)throw Error("Prompt must be nonempty and at most 128 KiB.");
   const hash=crypto.createHash("sha256").update(text).digest("hex");
   if(request.expectedHash&&request.expectedHash!==hash)throw Error("Reviewed prompt changed; inspect it again.");
@@ -103,7 +106,7 @@ async function sendTurn(root,id,request,opts={}){
     let finish;
     try{
       if(opts.signal?.aborted)throw Object.assign(Error("Cancelled before agent launch."),{code:"cancelled"});
-      transport=await openAgent(canonical,opts);
+      transport=await openAgent(canonical,s.provider,opts);
       const init=await transport.initialize();if(!init.loadSession)throw Error("Current agent does not support session loading.");
       await transport.loadSession(s.providerSessionId);
       const result=await transport.prompt(text);
@@ -122,4 +125,4 @@ async function sendTurn(root,id,request,opts={}){
     }
   }
 }
-module.exports={createSession,listSessions,getSession,listTurns,getTurn,taskPrompt,sendTurn};
+module.exports={providers,createSession,listSessions,getSession,listTurns,getTurn,taskPrompt,sendTurn};

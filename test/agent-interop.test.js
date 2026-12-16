@@ -36,7 +36,7 @@ test("transport bounds response and does not preserve provider thought, replay o
 test("managed sessions require authorization and support actual subprocess reconnect with persistent history",async t=>{
   const root=await project(t);
   await assert.rejects(ledger.createSession(root,"opencode",{transportFactory:factory()}),/authorization/);
-  await assert.rejects(ledger.createSession(root,"codex",options()),/Only OpenCode/);
+  await assert.rejects(ledger.createSession(root,"unknown",options()),/Unsupported managed provider/);
   const s=await ledger.createSession(root,"opencode",options());
   const message="Review synthetic regression, not personal data.";
   await assert.rejects(ledger.sendTurn(root,s.id,{message},{transportFactory:factory()}),/authorization/);
@@ -90,4 +90,26 @@ test("CLI refuses unapproved agent calls and reads existing fixture-backed recor
   await assert.rejects(call("agent-turn","--id",s.id,"--message","Test"),e=>e.code===1&&/--yes/.test(e.stderr));
   assert.equal(JSON.parse((await call("agent-list")).stdout).items[0].id,s.id);
   assert.equal(JSON.parse((await call("agent-read","--id",s.id,"--turn",r.start.id)).stdout).finish.response,"Synthetic agent review response.");
+});
+
+test("provider catalog and session routing keep provider identity separate",async t=>{
+ const root=await project(t),seen=[];
+ const opts={authorized:true,transportFactory:(cwd,signal,provider)=>{seen.push(provider);return factory()(cwd,signal);}};
+ for(const provider of ["codex","claude"]){
+  const s=await ledger.createSession(root,provider,opts);
+  assert.equal(s.provider,provider);
+  const task=await tasks.createTask(root,{title:"Independent review",goal:"Check model",criteria:"Return limitations",assignee:provider});
+  await tasks.changeTask(root,task.id,{kind:"transition",revision:0,to:"ready",reason:"Reviewed"});
+  await assert.rejects(ledger.taskPrompt(root,task.id,1,"opencode"),/Assign/);
+  const result=await ledger.sendTurn(root,s.id,{taskId:task.id,revision:1},opts);
+  assert.equal(result.status,"completed");
+ }
+ assert.deepEqual(seen,["codex","codex","claude","claude"]);
+});
+test("provider catalog rejects arbitrary executable identifiers",()=>{
+ const {providerSpec}=require("../src/agent-providers");
+ assert.deepEqual(providerSpec("opencode").args,["acp"]);
+ assert.equal(providerSpec("codex").binary,"codex-acp");
+ assert.equal(providerSpec("claude").binary,"claude-agent-acp");
+ for(const id of ["constructor","__proto__","../agent","grok"])assert.throws(()=>providerSpec(id),/Unsupported/);
 });
