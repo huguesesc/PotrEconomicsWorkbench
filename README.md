@@ -87,3 +87,7 @@ Use `outputs/{run_id}/baseline.csv` to declare run-specific outputs matching the
 ## Managed agent sessions (v0.9)
 
 Sessions → Managed sessions uses installed OpenCode ACP v1. Explicitly create a session, inspect saved identity and turn history, submit a reviewed text prompt or task brief, and cancel a current operation. No automatic provider calls. CLI: `node src/cli.js agent-new --provider opencode --yes`, `agent-list`, `agent-turn --id AGENT --message TEXT --yes`, `agent-history --id AGENT` and `agent-read --id AGENT --turn TURN`. For a task, review `task-brief --id TASK`, then use `agent-turn --id AGENT --task TASK --revision N --yes`. Existing provider CLI terminals remain available. Native OpenCode binary required (Windows: opencode.exe, not a .cmd shim). Provider configuration and costs apply. See docs/AGENT_INTEROP.md for scope and trust model.
+
+## v0.10 experimental multi-provider ACP
+
+Managed sessions support fixed installed ACP executables: opencode acp, codex-acp and claude-agent-acp. Each provider keeps its own session identity; task assignment must match. No automatic installation or authentication. Native executable on absolute PATH outside project required (Windows .exe; npm shell shims unsupported). Codex and Claude adapters require real installed-provider compatibility testing; synthetic ACP tests only. Existing permission and consent boundaries remain.
