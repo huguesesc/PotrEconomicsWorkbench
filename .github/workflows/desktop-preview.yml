@@ -38,6 +38,11 @@ jobs:
           sudo apt-get install -y --no-install-recommends xvfb xauth xdotool imagemagick openbox dbus-x11 r-base
           Rscript --version
           python3 --version
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install DuckDB in synthetic desktop test environment
+        run: python -m pip install --only-binary=:all: duckdb==2.0.1
       - name: Download pinned official Positron build
         run: |
           set -euo pipefail

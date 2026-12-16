@@ -267,6 +267,34 @@ async function run() {
     await click(resources,".session-row button","Focus");
     await capture("23-execution-sessions");
     await record("execution-sessions","Actual terminal list rendered and focused through session registry");
+    // Inspect actual local dataset with DuckDB inside the docked pane.
+    await click(resources,'#tabs [data-tab="data"]');
+    await click(resources,'[data-file="data/example.csv"] button',"Profile");
+    await inspect(resources,".dataset-profile",r=>r.text.includes("DuckDB")&&r.text.includes("Rows read")&&r.text.includes("BIGINT"),"Real DuckDB profile");
+    await capture("24-duckdb-profile");
+    await record("duckdb-profile","Real local typed data profile rendered in the docked pane");
+    // Produce a genuine fitted coefficient file using the new R exporter.
+    const exporter=path.join(__dirname,"../src/science/potr_estimates.R");
+    execFileSync("Rscript",["-e",'source('+JSON.stringify(exporter)+'); d <- read.csv("data/example.csv"); potr_export_lm(lm(y~x,d),"outputs/fit-export","synthetic OLS","synthetic rows","conditional association","y ~ x")'],{cwd:root,timeout:30000});
+    await click(resources,"#refresh");
+    await click(resources,'#tabs [data-tab="figures"]');
+    await click(resources,"button","Compare models");
+    await inspect(resources,'select[aria-label="Estimate CSV"]',r=>r.text.includes("outputs/fit-export/estimates.csv"),"R export indexed");
+    assert.ok((await gui(resources,"select",'select[aria-label="Estimate CSV"]',"outputs/fit-export/estimates.csv")).ok);
+    await click(resources,"button","Add file");
+    await click(resources,"button","Compare");
+    await inspect(resources,".coef-point",r=>r.count===1,"Real fitted coefficient plotted");
+    await inspect(resources,".coefficient-results",r=>r.text.includes("synthetic OLS")&&r.text.includes("R lm: model-based t inference"),"Actual model metadata");
+    await capture("25-coefficient-comparison");
+    await record("coefficient-comparison","Real R fitted coefficient and supplied uncertainty rendered in native four-pane workspace");
+    await click(resources,'#tabs [data-tab="tools"]');
+    await click(resources,"button","Scientific toolkit");
+    await inspect(resources,".skill-row",r=>r.count===9,"Nine bundled skills");
+    await inspect(resources,".catalog-row",r=>r.count===24,"24 reviewed upstream references");
+    await click(resources,".skill-row button","Read");
+    await inspect(resources,".skill-text",r=>r.text.includes("## Procedure"),"Reviewed skill content rendered");
+    await capture("26-research-toolkit");
+    await record("scientific-toolkit","Original skill and GitHub source catalog rendered; no third-party skill or agent executed");
     await fs.writeFile(path.join(output,"COMPLETE.txt"),"Desktop smoke checks passed. No provider credentials or personal data used.\n");
   } catch(error) {
     try { await capture("99-failure"); } catch (_) {}

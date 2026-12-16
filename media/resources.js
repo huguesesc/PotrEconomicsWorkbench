@@ -71,7 +71,7 @@
         }else{
           const actions=[];
           if(/\.(csv|tsv)$/i.test(entry.id))actions.push(button("Preview",()=>{selectedData=entry.id;changeTab("data");request(entry.id);}));
-          if(/\.(png|jpe?g|gif|webp)$/i.test(entry.id))actions.push(button("View",()=>{selectedFigure=entry.id;changeTab("figures");request(entry.id);}));
+          if(/\.(png|jpe?g|gif|webp)$/i.test(entry.id))actions.push(button("View",()=>{selectedFigure=entry.id;figureMode="saved";changeTab("figures");request(entry.id);}));
           if(entry.kind==="note")actions.push(button("Note",()=>selectNote(entry.id,"notes")));
           list.append(row(entry,actions));
         }

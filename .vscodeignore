@@ -10,3 +10,6 @@ AGENTS.md
 .env.*
 *.vsix
 node_modules/**
+
+**/__pycache__/**
+**/*.pyc

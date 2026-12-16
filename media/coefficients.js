@@ -7,7 +7,7 @@ function coefficientView(comparison,term,limit=16){
   const matching=all.filter(r=>r.term===selected);
   const rows=matching.slice(0,limit);
   const values=rows.flatMap(r=>[r.estimate,...(Number.isFinite(r.ciLower)&&Number.isFinite(r.ciUpper)?[r.ciLower,r.ciUpper]:[])]);
-  const scale=Math.max(1e-300,...values.map(Math.abs));
+  const scale=(Math.max(0,...values.map(Math.abs))||1);
   const lo=Math.min(0,...values.map(v=>v/scale)),hi=Math.max(0,...values.map(v=>v/scale));
   const lower=lo===hi?-1:lo,upper=lo===hi?1:hi;
   const fraction=x=>(x/scale-lower)/(upper-lower);
