@@ -76,3 +76,8 @@
 - [x] Verify current outputs via CLI, docked Tools run inspector and dashboard; preserve historical records.
 - [x] Shared run preparation dialog with saved-input check and explicit output declarations.
 - [ ] Verify CI, live desktop and actual authenticated agents; no automatic agent scheduling.
+
+## M8 — Managed agent interoperability (v0.9)
+- [x] OpenCode ACP v1 stdio transport, session creation, loading, text prompts, cancellation and bounded response capture.
+- [x] Project-local session identity and turn history, explicit task revision linkage, GUI and CLI.
+- [ ] Authenticated provider smoke on user machine; Codex/Claude/Grok programmatic adapters and parallel isolated workers.

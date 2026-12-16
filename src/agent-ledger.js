@@ -7,11 +7,23 @@ const rootHash=root=>crypto.createHash("sha256").update(root).digest("hex");
 function idCheck(id,regex=SESSION){if(typeof id!=="string"||!regex.test(id))throw Error("Invalid local agent record ID.");return id;}
 async function write(dir,file,record){await fs.writeFile(path.join(dir,file),JSON.stringify(record,null,2)+"\n",{flag:"wx",mode:0o600});}
 async function read(dir,file){const p=path.join(dir,file),stat=await fs.lstat(p);if(!stat.isFile()||stat.isSymbolicLink())throw Error("Invalid agent record file.");return JSON.parse((await readBounded(p,1024*1024)).toString("utf8"));}
-async function openAgent(root,opts){
-  // Production uses one fixed installed executable. Never evaluate a workspace command.
+async function resolveExecutable(root){
   const exe=process.platform==="win32"?"opencode.exe":"opencode";
-  const factory=opts.transportFactory||((cwd,signal)=>startTransport(exe,["acp"],{cwd,signal}));
-  return factory(root,opts.signal);
+  for(const entry of (process.env.PATH||"").split(path.delimiter)){
+    const dir=entry.replace(/^"|"$/g,"");if(!path.isAbsolute(dir))continue;
+    try{
+      const file=await fs.realpath(path.join(dir,exe)),relative=path.relative(root,file);
+      if(!relative||(!relative.startsWith(".."+path.sep)&&relative!==".."&&!path.isAbsolute(relative)))continue;
+      if(!(await fs.stat(file)).isFile())continue;
+      await fs.access(file,require("node:fs").constants.X_OK);
+      return file;
+    }catch{}
+  }
+  throw Error("Installed OpenCode executable not found on absolute PATH outside the project. On Windows use the native opencode.exe; shell shims are not supported.");
+}
+async function openAgent(root,opts){
+  if(opts.transportFactory)return opts.transportFactory(root,opts.signal);
+  return startTransport(await resolveExecutable(root),["acp"],{cwd:root,signal:opts.signal});
 }
 async function sessionDir(root,id){return projectDir(root,[".potr","agent-sessions",idCheck(id)]);}
 async function getSession(root,id){

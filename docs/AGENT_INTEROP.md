@@ -1,0 +1,17 @@
+# Managed agent interoperability v0.9
+
+## Protocol and provider
+
+OpenCode is the first managed adapter. Its official ACP documentation (https://opencode.ai/docs/cli/acp/) describes the v1 newline-delimited JSON-RPC transport and saved session loading. Potr implements a small original subset against https://agentclientprotocol.com/protocol/v1/initialization, https://agentclientprotocol.com/protocol/v1/session-setup and https://agentclientprotocol.com/protocol/v1/prompt-turn. No upstream source is copied or vendored. A fresh installed process negotiates v1, creates or loads a provider session, sends a text prompt, then closes. The provider retains the conversation; Potr does not translate or migrate its history across vendors. Replay during load is not recorded again. Only agent message text, not thought updates, tool payloads or provider stderr, is retained. Responses are bounded to 128 KiB; wire data to 24 MiB; messages to 1 MiB. A prompt has a five-minute deadline; cancellation sends session/cancel with a short grace period, then signals the direct child. Descendants may survive.
+
+## Consent and limitations
+
+Creating sessions and sending prompts require explicit approval; no startup launch, login, package installation, credential collection, automatic retries, autonomous scheduling or automatic task state changes. The executable is resolved from absolute PATH entries outside the project, without a shell. Windows needs a native opencode.exe. The provider may use its configured tools, plugins, skills, credentials and network. Potr advertises no file or terminal client capabilities, rejects client tool requests and chooses reject-once/cancelled for permission requests. This does NOT restrict provider-internal operations, enforce read-only behavior, isolate files or guarantee a cost ceiling. Use a trusted project, inspect provider configuration and permissions, and do not send restricted data. Other providers still use interactive terminals.
+
+## Persistence
+
+Records in .potr/agent-sessions are scoped to the canonical project location. Session metadata includes provider ID and version; each turn stores a unique immutable start record (prompt SHA-256, byte length, optional task ID/revision) and finish record (response, stop reason, truncation, denied permissions and direct-process exit observation). Potr does not store raw prompt text separately, but OpenCode may store it and responses may reproduce it. Files may contain sensitive material; keep .potr out of Git. These are local convention-based records, not tamper-proof storage. An exclusive per-session lock prevents simultaneous managed turns from Potr processes. If the controller crashes or cannot confirm child exit, preserve the lock and inspect processes before manual recovery; no auto-reclaim. Separate sessions and other tools can still interact with the same project; no automatic parallel execution or worktree isolation. Task briefs require explicit OpenCode assignment and ready/in-progress/review status, plus matching revision. A response never certifies completion or scientific correctness.
+
+## Validation
+
+Tests launch a synthetic ACP subprocess over real stdio, including session replay, permissions, cancellation, failures and persistent ledger readback. The desktop smoke uses fixture-backed local records, not a logged-in model. Real provider authentication, installed model compatibility, Windows/macOS GUI and usage accounting are not established by these tests.

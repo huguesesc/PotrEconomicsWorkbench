@@ -3,6 +3,7 @@ const vscode=require("vscode"),crypto=require("node:crypto");
 const {scanWorkspace,resolveFile,previewTable,previewFigure}=require("./workspace");
 const runner=require("./runner"),{listRuns}=runner,{listTasks}=require("./tasks");
 const {verifyRun}=require("./audit"),{prepareRun}=require("./run-dialog");
+const agentLedger=require("./agent-ledger");
 const {listExperiments,compareEstimates}=require("./research");
 const {profileDataset,installScientificKit}=require("./science");
 const toolkit=require("./toolkit");
@@ -35,11 +36,11 @@ function html(webview,context){
 }
 class ResourceProvider{
   constructor(context,sessions){
-    this.sessions=sessions;
+    this.sessions=sessions;this.agentOperation=null;
     this.context=context;this.root=null;this.view=null;this.inventory=null;this.epoch=0;this.job=null;this.dirty=true;this.timer=null;this.listeners=[];this.watchers=[];this.tab=null;
     this.listeners.push(vscode.workspace.onDidChangeWorkspaceFolders(()=>{
       if(this.root&&!(vscode.workspace.workspaceFolders||[]).some(f=>f.uri.fsPath===this.root.fsPath)){
-        this.root=null;this.epoch++;this.inventory=null;this.job=null;this.clearWatchers();this.send({type:"reset"});
+        this.agentOperation?.controller.abort();this.root=null;this.epoch++;this.inventory=null;this.job=null;this.clearWatchers();this.send({type:"reset"});
       }
     }));
     const notify=()=>{if(this.view?.visible&&this.root)void this.publishContext();};
@@ -61,7 +62,7 @@ class ResourceProvider{
   setRoot(uri){
     uri=localRoot(uri);
     if(this.root?.fsPath===uri.fsPath)return;
-    this.root=uri;this.epoch++;this.inventory=null;this.job=null;this.dirty=true;this.clearWatchers();
+    this.agentOperation?.controller.abort();this.root=uri;this.epoch++;this.inventory=null;this.job=null;this.dirty=true;this.clearWatchers();
     this.send({type:"reset"});
     // Watch common research outputs and Markdown notes, not an unrestricted whole filesystem.
     for(const pattern of ["notes/**/*.md","outputs/**/*"]){
@@ -190,6 +191,64 @@ class ResourceProvider{
         }else if(m.type==="focusSession"){
           if(typeof m.id!=="string")throw Error("Invalid terminal ID.");
           if(valid())this.sessions.focus(root,m.id);
+        }else if(m.type==="agentList"||m.type==="agentHistory"||m.type==="agentRead"){
+          const request=m.request;
+          if(!Number.isSafeInteger(request)||request<1)throw Error("Invalid agent record request.");
+          if(m.type==="agentList"){
+            const result=await agentLedger.listSessions(root);
+            if(valid())await this.send({type:"agentList",result,request});
+          }else if(m.type==="agentHistory"){
+            const result=await agentLedger.listTurns(root,m.id);
+            if(valid())await this.send({type:"agentHistory",id:m.id,result,request});
+          }else{
+            const result=await agentLedger.getTurn(root,m.id,m.turn);
+            if(valid())await this.send({type:"agentRead",id:m.id,result,request});
+          }
+        }else if(m.type==="agentTaskDraft"){
+          if(!Number.isSafeInteger(m.request)||m.request<1)throw Error("Invalid task request.");
+          const list=await listTasks(root);
+          const picked=await vscode.window.showQuickPick(list.items.filter(t=>t.assignee==="opencode"&&["ready","in-progress","review"].includes(t.status)).map(t=>({label:t.title,description:"Revision "+t.revision+" · "+t.status,id:t.id,revision:t.revision})),{placeHolder:"Choose a ready/in-progress/review task assigned to OpenCode"});
+          if(!picked||!valid())return;
+          const text=await agentLedger.taskPrompt(root,picked.id,picked.revision);
+          if(valid())await this.send({type:"agentTaskDraft",task:{id:picked.id,revision:picked.revision,text,hash:crypto.createHash("sha256").update(text).digest("hex")},request:m.request});
+        }else if(m.type==="agentCancel"){
+          const job=this.agentOperation;
+          if(job&&job.root===root)job.controller.abort();
+        }else if(m.type==="agentNew"||m.type==="agentSend"){
+          if(this.agentOperation)throw Error("Another managed agent operation is active in this window.");
+          const controller=new AbortController(),job={controller,root};
+          this.agentOperation=job;
+          try{
+            let request=null;
+            if(m.type==="agentSend"){
+              await agentLedger.getSession(root,m.id);
+              if(m.task){
+                const text=await agentLedger.taskPrompt(root,m.task.id,m.task.revision);
+                const hash=crypto.createHash("sha256").update(text).digest("hex");
+                if(hash!==m.task.hash)throw Error("Reviewed task changed; load it again.");
+                request={taskId:m.task.id,revision:m.task.revision,expectedHash:hash};
+              }else{
+                if(typeof m.message!=="string"||!m.message.trim()||Buffer.byteLength(m.message)>128*1024)throw Error("Enter a nonempty prompt, at most 128 KiB.");
+                request={message:m.message};
+              }
+            }
+            const action=m.type==="agentNew"?"Create OpenCode session":"Send approved prompt";
+            if(await vscode.window.showWarningMessage("Launch installed OpenCode ACP in this project? Its configured providers, tools, plugins and permissions apply. It may read or change local files and contact external services. Potr rejects permission requests routed through its client; this is not a sandbox. Responses are saved in .potr/agent-sessions. Never submit restricted data without authorization.",{modal:true,detail:m.type==="agentSend"?"Review the exact prompt in the Sessions pane before confirming. Provider usage may incur charges.":"No prompt is sent by Potr during session creation."},action)!==action||!valid()||controller.signal.aborted)return;
+            localRoot(uri);
+            await this.send({type:"agentBusy",busy:true});
+            const opts={authorized:true,signal:controller.signal};
+            if(m.type==="agentNew"){
+              const session=await agentLedger.createSession(root,"opencode",opts);
+              if(valid())await this.send({type:"agentChanged",id:session.id});
+            }else{
+              const result=await agentLedger.sendTurn(root,m.id,request,opts);
+              if(valid())await this.send({type:"agentChanged",id:m.id,turn:result.start.id});
+              this.invalidate();
+            }
+          }finally{
+            if(this.agentOperation===job)this.agentOperation=null;
+            if(this.view===view&&this.root?.fsPath===root)await this.send({type:"agentBusy",busy:false});
+          }
         }else if(m.type==="runLedger"){
           const request=m.request;
           if(!Number.isSafeInteger(request)||request<1)throw Error("Invalid run request.");
@@ -239,7 +298,7 @@ class ResourceProvider{
     view.webview.html=html(view.webview,this.context);
   }
   dispose(){
-    clearTimeout(this.timer);this.epoch++;this.clearWatchers();
+    this.agentOperation?.controller.abort();clearTimeout(this.timer);this.epoch++;this.clearWatchers();
     for(const listener of this.listeners)listener.dispose();
     this.view=null;
   }
