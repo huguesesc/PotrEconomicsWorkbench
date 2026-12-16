@@ -326,6 +326,21 @@ async function run() {
     await inspect(resources,".managed-response",r=>r.text.includes("Synthetic agent review response.")&&r.text.includes("1 permission requests denied"),"Synthetic subprocess response rendered");
     await capture("28-managed-agent-session");
     await record("managed-agent-session","Actual ACP fixture subprocess record, session history and response displayed; no external provider contacted");
+    const missionCore=require("../src/missions"),missionTasks=require("../src/tasks");
+    const mt=await missionTasks.createTask(root,{title:"Independent synthetic review",goal:"Review synthetic results",criteria:"Record limitations",assignee:"opencode"});
+    await missionTasks.changeTask(root,mt.id,{kind:"transition",revision:0,to:"ready",reason:"Synthetic inputs available"});
+    const mission=await missionCore.createMission(root,{title:"Synthetic review mission",objective:"Review the synthetic model",steps:[{taskId:mt.id,sessionId:managed.id}]});
+    const prepared=await missionCore.prepareStep(root,mission.id);
+    await missionCore.dispatchStep(root,mission.id,{step:prepared.step,promptSha256:prepared.promptSha256},agentOptions);
+    await click(resources,"button","Back to terminals");
+    await click(resources,"button","Research missions");
+    await inspect(resources,'[data-mission="'+mission.id+'"]',r=>r.text.includes("awaiting-review"),"Persistent mission review gate");
+    await click(resources,'[data-mission="'+mission.id+'"] button',"Inspect");
+    await inspect(resources,".mission-step",r=>r.text.includes("Independent synthetic review")&&r.text.includes("completed"),"Mission task and agent outcome");
+    await click(resources,".mission-step button","Response");
+    await inspect(resources,".mission-response",r=>r.text.includes("Synthetic agent review response."),"Actual fixture-backed mission response");
+    await capture("29-research-mission");
+    await record("research-mission","Actual mission and synthetic ACP response displayed with explicit review gate");
     await fs.writeFile(path.join(output,"COMPLETE.txt"),"Desktop smoke checks passed. No provider credentials or personal data used.\n");
   } catch(error) {
     try { await capture("99-failure"); } catch (_) {}
