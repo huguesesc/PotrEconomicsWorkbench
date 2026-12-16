@@ -4,6 +4,7 @@ const path=require("node:path"),fs=require("node:fs/promises"),{parseArgs}=requi
 const {scanWorkspace}=require("./workspace"),{initializeProject,createExperiment}=require("./project");
 const research=require("./research"),runner=require("./runner"),tasks=require("./tasks"),{verifyRun}=require("./audit");
 const {profileDataset,installScientificKit}=require("./science"),toolkit=require("./toolkit");
+const agents=require("./agent-ledger");
 const string={type:"string"},boolean={type:"boolean"},multi={type:"string",multiple:true};
 const common={root:string};
 const spec={
@@ -17,7 +18,10 @@ const spec={
   "task-inspect":{...common,id:string},
   "task-transition":{...common,id:string,revision:string,to:string,reason:string,evidence:multi},
   "task-assign":{...common,id:string,revision:string,to:string,reason:string},
-  "task-brief":{...common,id:string}
+  "task-brief":{...common,id:string},
+  "agent-new":{...common,provider:string,yes:boolean},"agent-list":common,
+  "agent-history":{...common,id:string},"agent-read":{...common,id:string,turn:string},
+  "agent-turn":{...common,id:string,message:string,task:string,revision:string,yes:boolean}
 };
 const HELP=[
   "Potr research operations — local command line",
@@ -39,12 +43,18 @@ const HELP=[
   "  task-transition --id TASK --revision N --to STATE --reason TEXT [--evidence FILE ...]",
   "  task-assign --id TASK --revision N --to PROVIDER --reason TEXT",
   "  task-brief --id TASK                  output a Markdown brief, never send it",
+  "  agent-new --provider opencode --yes  create a saved ACP session",
+  "  agent-list | agent-history --id AGENT | agent-read --id AGENT --turn TURN",
+  "  agent-turn --id AGENT --message TEXT --yes",
+  "  agent-turn --id AGENT --task TASK --revision N --yes (review task-brief first)",
   "",
   "Paths inside projects use forward-slash relative paths. --root defaults to cwd.",
   "All successful commands except task-brief output JSON. verify-run exits 2 on mismatch.",
   "run requires --yes: code executes with your own permissions, not inside a sandbox.",
   "Task states are human-managed records, not automatic agent execution.",
-  "Use only trusted projects. No credentials, AI calls, automatic installs or cloud publishing."
+  "Use only trusted projects. Agent commands can contact configured providers and use local tools.",
+  "Agent commands require --yes. Potr denies client-side tool requests; this is not a sandbox.",
+  "Responses are saved locally; avoid secrets in prompts, shell history and Git."
 ].join("\n");
 function required(v,name){if(typeof v!=="string"||!v.trim())throw Error("Missing --"+name);return v;}
 function revision(v){if(typeof v!=="string"||!/^(0|[1-9]\d*)$/.test(v)||!Number.isSafeInteger(Number(v)))throw Error("Provide a nonnegative integer --revision.");return Number(v);}
@@ -94,6 +104,26 @@ async function main(argv){
     case "install-kit":
       if(!v.yes)throw Error("Explicit --yes is required to copy exporter files.");
       out(await installScientificKit(root));break;
+    case "agent-list":out(await agents.listSessions(root));break;
+    case "agent-history":out(await agents.listTurns(root,required(v.id,"id")));break;
+    case "agent-read":out(await agents.getTurn(root,required(v.id,"id"),required(v.turn,"turn")));break;
+    case "agent-new":case "agent-turn":{
+      if(!v.yes)throw Error("Explicit --yes is required to launch an agent or send a prompt.");
+      const controller=new AbortController(),cancel=()=>controller.abort();
+      process.on("SIGINT",cancel);process.on("SIGTERM",cancel);
+      try{
+        const opts={authorized:true,signal:controller.signal};
+        if(command==="agent-new")out(await agents.createSession(root,required(v.provider,"provider"),opts));
+        else{
+          if((v.task!==undefined)===(v.message!==undefined))throw Error("Choose exactly one --task or --message.");
+          if(v.message!==undefined&&v.revision!==undefined)throw Error("--revision is for task prompts only.");
+          const request=v.task!==undefined?{taskId:v.task,revision:revision(v.revision)}:{message:v.message};
+          const result=await agents.sendTurn(root,required(v.id,"id"),request,opts);
+          out(result);if(result.status!=="completed"||!result.finish.processExited||result.finish.responseTruncated)process.exitCode=2;
+        }
+      }finally{process.removeListener("SIGINT",cancel);process.removeListener("SIGTERM",cancel);}
+      break;
+    }
     case "tasks":out(await tasks.listTasks(root));break;
     case "task-inspect":out(await tasks.getTask(root,required(v.id,"id")));break;
     case "task-create":out(await tasks.createTask(root,{title:required(v.title,"title"),goal:required(v.goal,"goal"),criteria:required(v.criteria,"criteria"),assignee:v.assignee,dependencies:v.dependency||[],references:v.reference||[],experiment:v.experiment,runId:v.run}));break;
