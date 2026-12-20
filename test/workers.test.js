@@ -65,6 +65,31 @@ test("worker records cannot redirect to arbitrary directories or be used from su
   record.branch="main";await fs.writeFile(f,JSON.stringify(record));
   await assert.rejects(W.inspectWorker(root,w.id),/Invalid worker record/);
 });
+test("interrupted completion markers stay visible, leave checkout and records alone, and block actions",async t=>{
+  const root=await project(t),w=await W.createWorker(root,{label:"Interruptible"},opts);
+  const dir=path.join(root,".potr","workers",w.id),marker=path.join(dir,"created.json"),intent=path.join(dir,"worker.json");
+  const original=await fs.readFile(marker),intentBytes=await fs.readFile(intent);
+  const result=path.join(w.folder,"scripts/analysis.R");await fs.appendFile(result,"\n# pending worker edit\n");
+  const workBytes=await fs.readFile(result),parentBytes=await fs.readFile(path.join(root,"scripts/analysis.R"));
+  const trees=await git(root,"worktree","list","--porcelain");
+  const cases=[["absent",undefined,"incomplete"],["empty","","recovery-required"],["partial",'{"schemaVersion":1',"recovery-required"],["JSON null","null","recovery-required"],["missing fields","{}","recovery-required"]];
+  for(const [name,bytes,expected] of cases){
+    if(bytes===undefined)await fs.unlink(marker);else await fs.writeFile(marker,bytes);
+    const detail=await W.inspectWorker(root,w.id),list=await W.listWorkers(root);
+    assert.equal(detail.status,expected,name);assert.equal(detail.folder,undefined,name);
+    assert.deepEqual(list.items.map(x=>[x.id,x.status]),[[w.id,expected]],name);assert.deepEqual(list.warnings,[],name);
+    if(expected==="recovery-required")assert.match(detail.notice,/created\.json/,name);
+    await assert.rejects(W.diffWorker(root,w.id),/not verified/);await assert.rejects(W.workerBrief(root,w.id),/not verified/);
+    if(bytes===undefined)await assert.rejects(fs.stat(marker),e=>e.code==="ENOENT");
+    else assert.equal(await fs.readFile(marker,"utf8"),bytes,name);
+    assert.deepEqual(await fs.readFile(intent),intentBytes,name);assert.deepEqual(await fs.readFile(result),workBytes,name);
+    assert.deepEqual(await fs.readFile(path.join(root,"scripts/analysis.R")),parentBytes,name);
+    assert.equal(await git(root,"worktree","list","--porcelain"),trees,name);
+  }
+  // Manual fixture restoration only. The reader never performs this step.
+  await fs.writeFile(marker,original);assert.equal((await W.inspectWorker(root,w.id)).status,"ready");
+  assert.match((await W.diffWorker(root,w.id)).patch,/pending worker edit/);
+});
 test("porcelain worktree parser preserves spaces and locked and detached flags",()=>{
   const text="worktree /tmp/a b\0HEAD "+"a".repeat(40)+"\0branch refs/heads/potr/test\0\0worktree /tmp/other\0HEAD "+"b".repeat(40)+"\0detached\0locked reason\0\0";
   const list=W.parseWorktrees(text);assert.equal(list.length,2);assert.equal(list[0].path,"/tmp/a b");assert.equal(list[1].detached,true);assert.equal(list[1].locked,true);

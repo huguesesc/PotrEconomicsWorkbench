@@ -18,9 +18,9 @@ async function profileDataset(root,id){
   if(p.schemaVersion!==1||p.engine!=="DuckDB"||!Number.isInteger(p.rows)||p.rows<0||p.rows>10000||!Array.isArray(p.columns)||p.columns.length>40)throw Error("Unexpected profile response.");
   return {...p,id};
 }
-async function installScientificKit(root){
+async function installScientificKit(root,{samplePreview=false}={}){
   const dir=await projectDir(root,["scripts","potr-tools"],{create:true}),results=[];
-  for(const name of kitFiles){
+  for(const name of samplePreview?[...kitFiles,"potr_sample_preview.py"]:kitFiles){
     const target=path.join(dir,name),content=await fs.readFile(path.join(__dirname,"science",name));
     try{await fs.writeFile(target,content,{flag:"wx",mode:0o600});results.push({id:"scripts/potr-tools/"+name,status:"created"});}
     catch(e){if(e.code!=="EEXIST")throw e;results.push({id:"scripts/potr-tools/"+name,status:"preserved-existing"});}

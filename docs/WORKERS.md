@@ -15,6 +15,6 @@ node src/cli.js worker-brief --id WORKER_ID
 node src/cli.js worker-diff --id WORKER_ID
 ```
 
-Open the returned folder in another IDE window, or use existing CLI commands with --root set to that verified checkout. Do not copy restricted data to providers without authorization. If a worker creation is interrupted, the start record remains incomplete and the checkout/branch may exist. Inspect git worktree list and saved records; no automatic deletion or forced repair. Moved repositories, removed checkouts or branch mismatches must be addressed manually.
+Open the returned folder in another IDE window, or use existing CLI commands with --root set to that verified checkout. Do not copy restricted data to providers without authorization. If worker creation is interrupted, the checkout/branch may already exist. With a valid start record and no completion marker, the worker is listed as `incomplete`. An empty, truncated, or inconsistent `created.json` is listed as `recovery-required`; inspecting the entry identifies the marker. In either state, opening through Potr, copying its task brief, and reading its patch are unavailable. Inspect `git worktree list` and the saved records manually; Potr does not rewrite a marker, change a checkout, or delete anything to repair the record. Moved repositories, removed checkouts or branch mismatches must be addressed manually.
 
 Official Git reference: https://git-scm.com/docs/git-worktree . Tests use actual temporary repositories; desktop smoke displays a worker-only patch. No authentic provider or private dataset is used.

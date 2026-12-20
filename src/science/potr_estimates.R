@@ -1,7 +1,7 @@
 # Export fitted coefficients using the model engine's own uncertainty.
 # Each export creates a new directory, never overwriting an existing result directory.
 potr_write_estimates <- function(co, ci, n, destination, model, sample, estimand,
-                                 specification, inference, level) {
+                                 specification, inference, level, intercept_term=NULL) {
   labels <- list(model=model, sample=sample, estimand=estimand,
                  specification=specification, inference=inference)
   stopifnot(all(vapply(labels, function(x) is.character(x) && length(x)==1L &&
@@ -21,6 +21,11 @@ potr_write_estimates <- function(co, ci, n, destination, model, sample, estimand
                     ci_level=level, nobs=n, sample=sample, estimand=estimand,
                     specification=specification, inference=inference,
                     stringsAsFactors=FALSE)
+  if (!is.null(intercept_term)) {
+    stopifnot(is.character(intercept_term),length(intercept_term)==1L,
+              !is.na(intercept_term),sum(out$term==intercept_term)==1L)
+    out$potr_term_role <- ifelse(out$term==intercept_term,"intercept","")
+  }
   if (!dir.create(destination, recursive=FALSE, showWarnings=FALSE))
     stop("Destination directory already exists or could not be created.")
   result <- file.path(destination,"estimates.csv")
@@ -28,12 +33,19 @@ potr_write_estimates <- function(co, ci, n, destination, model, sample, estimand
   invisible(result)
 }
 potr_export_lm <- function(fit, destination, model, sample, estimand,
-                           specification, level=0.95) {
+                           specification, level=0.95, intercept_term=NULL) {
   if (!inherits(fit,"lm") || inherits(fit,"glm") || inherits(fit,"mlm") ||
       anyNA(stats::coef(fit))) stop("Expected a non-aliased single-equation lm fit.")
+  if (!is.null(intercept_term)) {
+    # Use the fitted term assignment; no string guessing and no data re-evaluation.
+    idx <- which(fit$assign==0L)
+    stopifnot(identical(attr(stats::terms(fit),"intercept"),1L),
+              length(fit$assign)==length(stats::coef(fit)),length(idx)==1L,
+              identical(names(stats::coef(fit))[idx],intercept_term))
+  }
   potr_write_estimates(stats::coef(summary(fit)), stats::confint(fit,level=level),
     stats::nobs(fit),destination,model,sample,estimand,specification,
-    "R lm: model-based t inference",level)
+    "R lm: model-based t inference",level,intercept_term)
 }
 potr_export_fixest <- function(fit, destination, model, sample, estimand,
                                specification, vcov, inference, level=0.95, ssc=NULL) {

@@ -42,6 +42,11 @@ jobs:
         run: |
           python -m pip install --only-binary=:all: duckdb==2.0.1 statsmodels==0.15.0 pyfixest==0.70.1
       - run: python -B test/science-integration.py
+      - name: Verify the opt-in sample preview through its installed CLI kit
+        run: |
+          node src/cli.js init --parent "$RUNNER_TEMP" --name potr-ci-sample-preview
+          node src/cli.js install-kit --root "$RUNNER_TEMP/potr-ci-sample-preview" --yes --sample-preview
+          PYTHONPATH="$RUNNER_TEMP/potr-ci-sample-preview/scripts/potr-tools" python -B test/sample-preview-integration.py
 
   scientific-r:
     runs-on: ubuntu-24.04
@@ -68,7 +73,9 @@ jobs:
         with:
           node-version: '22'
       - name: Build private preview VSIX
-        run: npx --yes @vscode/vsce@4.1.0 package --no-dependencies --skip-license --out potr-economics-workbench.vsix
+        env:
+          GUIDE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: npx --yes @vscode/vsce@4.1.0 package --no-dependencies --skip-license --baseContentUrl "https://github.com/huguesesc/PotrEconomicsWorkbench/blob/$GUIDE_SHA" --out potr-economics-workbench.vsix
       - name: Verify package contains only expected runtime files
         run: |
           python3 - <<'PY'
@@ -86,7 +93,7 @@ jobs:
                           'extension/media/resources.js', 'extension/media/resources.css', 'extension/src/asset-links.js', 'extension/src/sessions.js',
                           'extension/src/science.js', 'extension/src/toolkit.js', 'extension/media/coefficients.js',
                           'extension/src/outputs.js', 'extension/src/run-dialog.js', 'extension/src/acp.js', 'extension/src/agent-ledger.js', 'extension/src/agent-providers.js', 'extension/src/missions.js', 'extension/src/workers.js',
-                          'extension/src/science/duckdb_profile.py', 'extension/src/science/potr_estimates.py', 'extension/src/science/potr_estimates.R',
+                          'extension/src/science/duckdb_profile.py', 'extension/src/science/potr_estimates.py', 'extension/src/science/potr_estimates.R', 'extension/src/science/potr_sample_preview.py',
                           'extension/media/potr.svg', 'extension/readme.md'}
               assert required <= names, required - names
               allowed = required | {'[Content_Types].xml', 'extension.vsixmanifest', 'extension/.gitignore', 'extension/.vscodeignore'}

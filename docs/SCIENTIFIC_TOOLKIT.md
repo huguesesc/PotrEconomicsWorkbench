@@ -53,3 +53,42 @@ Tools → Scientific toolkit lists the reviewed projects and nine original text-
 CI separates cross-platform Node regression tests from real upstream Python/R integration tests and live Linux Positron graphical smoke. Python direct package versions pinned for testing: duckdb 2.0.1, statsmodels 0.15.0, pyfixest 0.70.1; transitive dependencies resolved by pip, not a fully locked environment. The R job prints the actual fixest version installed from the configured repository. GUI smoke uses actual DuckDB profiling, real R model output and the skill catalog with synthetic data. Consult completed run results; do not infer package compatibility or successful authentication from a green unit test.
 
 Initial upstream tests detected the DuckDB 2.0 stateless-relation API change and fixest 0.14.2 data-frame confidence interval output. The adapters now use a streaming DB-API cursor with a bound path and normalize actual fixest coefficient/interval tables to matrices before validating alignment. These changes do not replace supplied uncertainty. The profile also rejects a detected input-file change during inspection.
+
+### Optional in-memory OLS sample and cluster preview (Python)
+Run `node src/cli.js install-kit --root PROJECT --yes --sample-preview`
+to add `scripts/potr-tools/potr_sample_preview.py` without replacing any
+existing helper. The default installation and estimate CSV are unchanged.
+
+```python
+# Run with scripts/potr-tools on your Python import path.
+import statsmodels.formula.api as smf
+from potr_sample_preview import SamplePreview
+scope = SamplePreview(data)  # opt in before fitting, synthetic example columns below
+f = scope.frame().dropna(subset=["y", "x", "z", "firm"])
+a = scope.fit(smf.ols("y ~ x", f), cov_type="cluster", cov_kwds={"groups": f["firm"]})
+b = scope.fit(smf.ols("y ~ x + z", f), cov_type="cluster", cov_kwds={"groups": f["firm"]})
+print(scope.compare(a, b))  # two statuses, no row or cluster labels
+```
+
+This checks *membership* of fitted pandas rows in the same explicitly prepared
+snapshot, not original real-world identities or row values. It compares cluster
+partitions only on a common known sample, using an in-memory witness copied from the fitted model immediately on return.
+The wrapper forwards your chosen fit arguments unchanged and returns the native
+result; reassigning the original group array later cannot change the comparison.
+Changing cluster names, dimension order, or row order alone does not change a
+partition. It does not check estimands, weights, inference corrections, reference
+distributions, data integrity, or causal identification. Old, unindexed, foreign-
+session or unsupported fits are not verified; ordinary nonclustered OLS gives
+no cluster comparison. No result file is written, and raw labels, tokens and
+per-row digests never appear in the report.
+
+Preparing the analysis copy replaces its index; do not use this helper when
+the index itself defines time, fixed effects, lags, joins, weights or model
+variables. Original data are not changed. Keep generated indices attached to
+their source rows, align all model inputs to the prepared frame and never
+overwrite or splice fitted metadata. Use scalar columns (as for ordinary OLS);
+pandas deep copy does not recursively copy mutable object-valued cells. This
+preview is not a guard against deliberately fabricated metadata or mutating
+model objects after fitting. Only same-session, pandas-backed statsmodels
+OLS and native one-/two-way cluster arrays are supported; R/PyFixest and
+persistent/cross-engine membership comparison are not implemented.

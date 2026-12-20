@@ -195,11 +195,11 @@
     main.append(box);
     if(!estimateResult)return;
     const v=window.PotrCoefficients.coefficientView(estimateResult,estimateTerm);estimateTerm=v.selected;
-    const result=section("Coefficient comparison","Term: "+v.selected);
+    const result=section("Coefficient comparison",v.selectedLabel);
     result.classList.add("coefficient-results");
     const term=el("select","select");term.setAttribute("aria-label","Coefficient term");
-    for(const t of v.terms){const o=el("option","",t);o.value=t;term.append(o);}
-    term.value=v.selected;term.addEventListener("change",()=>{estimateTerm=term.value;render();});result.append(term);
+    for(const g of v.groups)term.append(el("option","",g.label));
+    term.selectedIndex=v.selectedIndex;term.addEventListener("change",()=>{estimateTerm=v.groups[term.selectedIndex]?.selector??"";render();});result.append(term);
     const width=330,left=22,right=312,h=Math.max(95,v.rows.length*30+44),y=i=>18+i*30,xx=f=>left+(right-left)*f;
     const plot=svg("svg",{viewBox:"0 0 "+width+" "+h,class:"coefficient-plot",role:"img","aria-label":"Coefficient estimates with supplied confidence intervals"});
     plot.append(svg("line",{x1:xx(v.zero),x2:xx(v.zero),y1:5,y2:h-24,class:"zero-line"}));
@@ -209,7 +209,7 @@
     });
     plot.append(svg("line",{x1:left,x2:right,y1:h-22,y2:h-22,class:"axis"}),svg("text",{x:left,y:h-7,"text-anchor":"start",class:"axis-label"},profileNumber(v.min)),svg("text",{x:right,y:h-7,"text-anchor":"end",class:"axis-label"},profileNumber(v.max)));
     result.append(plot);
-    v.rows.forEach((r,i)=>{const a=el("div","estimate-row");add(a,el("strong","",String(i+1)+". "+r.model+" · "+profileNumber(r.estimate)),el("small","path",r.source),el("small","muted","SE "+profileNumber(r.stdError)+(r.interval?" · CI ["+profileNumber(r.ciLower)+", "+profileNumber(r.ciUpper)+"]"+(r.ci_level?" ("+r.ci_level+")":""):" · No supplied CI")+(r.nobs?" · N="+r.nobs:"")),el("small","muted",[r.sample,r.estimand,r.inference,r.specification].filter(Boolean).join(" · ")||"Metadata not recorded"));result.append(a);});
+    v.rows.forEach((r,i)=>{const a=el("div","estimate-row");add(a,el("strong","",String(i+1)+". "+r.model+" · "+profileNumber(r.estimate)),el("small","path",r.source+" · "+r.term),el("small","muted","SE "+profileNumber(r.stdError)+(r.interval?" · CI ["+profileNumber(r.ciLower)+", "+profileNumber(r.ciUpper)+"]"+(r.ci_level?" ("+r.ci_level+")":""):" · No supplied CI")+(r.nobs?" · N="+r.nobs:"")),el("small","muted",[r.sample,r.estimand,r.inference,r.specification].filter(Boolean).join(" · ")||"Metadata not recorded"));result.append(a);});
     if(v.total>v.rows.length)result.append(el("p","notice","Showing "+v.rows.length+" / "+v.total+" matching estimates."));
     result.append(el("p","notice",v.notice));main.append(result);
   }
@@ -440,9 +440,9 @@
       d.append(el("h4","","Diff from original commit"));
       d.append(el("pre","agent-response",w.diffStat||"No tracked differences."));
       d.append(el("p","notice",w.notice));
-    }else d.append(el("p","notice","Worker unavailable or incomplete. Inspect Git and saved records manually. No automatic cleanup."));
+    }else d.append(el("p","notice",w.notice||"Worker unavailable or incomplete. Inspect Git and saved records manually. No automatic cleanup."));
     main.append(d);
-    if(workerPatch?.id===w.id){
+    if(w.status==="ready"&&workerPatch?.id===w.id){
       const p=section("Tracked patch",workerPatch.base.slice(0,12)+" → "+workerPatch.head.slice(0,12));p.classList.add("worker-patch");
       p.append(el("pre","agent-response",workerPatch.patch||"(No tracked differences)"),el("p","notice",workerPatch.notice));main.append(p);
     }

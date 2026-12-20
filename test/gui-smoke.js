@@ -30,6 +30,28 @@ async function openFile(root,relative) {
   await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
   await until(()=>vscode.window.activeTextEditor?.document.uri.fsPath===uri.fsPath,relative);
 }
+// A command completion isn't evidence of execution. This helper only accepts
+// a receipt produced by the selected code inside the native Python kernel.
+async function nativePythonStage(root,probe,stage,before) {
+  const {validateReceipt}=require("./native-python-probe");
+  const relative="scripts/native-python-"+probe.run+"-"+stage+".py";
+  const marker=probe.marker(stage);
+  await assert.rejects(fs.access(marker),{code:"ENOENT"},"Must start without a receipt");
+  await fs.writeFile(path.join(root,relative),probe.script(stage),{flag:"wx"});
+  await openFile(root,relative);
+  const editor=vscode.window.activeTextEditor,doc=editor.document;
+  assert.equal(doc.languageId,"python");
+  editor.selection=new vscode.Selection(new vscode.Position(0,0),doc.lineAt(doc.lineCount-1).range.end);
+  await vscode.commands.executeCommand("potr.runSelection");
+  let receipt;
+  await until(async()=>{
+    let content;try{content=await fs.readFile(marker,"utf8");}catch(error){if(error.code==="ENOENT")return false;throw error;}
+    receipt=validateReceipt(JSON.parse(content),probe.run,stage,before);
+    return true;
+  },"Native Python "+stage+" kernel receipt (not task output)",75000);
+  await fs.writeFile(path.join(output,"native-python-"+stage+".json"),JSON.stringify(receipt,null,2)+"\n");
+  return receipt;
+}
 async function focusPotr() {
   const commands=await vscode.commands.getCommands(true);
   if (commands.includes("workbench.view.extension.potr")) await vscode.commands.executeCommand("workbench.view.extension.potr");
@@ -241,6 +263,9 @@ async function run() {
     await inspect(resources,"img.figure",r=>r.count===1&&r.loaded,"Actual docked R PNG");
     await capture("18-four-pane-saved-figure");
     await record("four-pane-figure","R-produced raster figure rendered in docked view");
+    const probe=require("./native-python-probe").createProbe(root);
+    const pyBefore=await nativePythonStage(root,probe,"before");
+    await record("native-python-before","Python "+pyBefore.python+" interactive kernel receipt; not shell, tracked runner, or task output");
     const plotted=await vscode.commands.executeCommand("potr.showNativePlots");
     assert.equal(plotted?.mode,"plots");
     await capture("19-four-pane-live-plots");
@@ -248,11 +273,14 @@ async function run() {
     const back=await vscode.commands.executeCommand("potr.focusResources");
     assert.equal(back?.mode,"resources");
     await until(async()=>{resources=await vscode.commands.executeCommand("potr._testResourcesView");return !!resources&&resources.visible;},"Restored resource view");
-    await inspect(resources,"#tabs button",r=>r.count===8,"Resource tabs returned");
+    await inspect(resources,'#tabs [data-tab="figures"][aria-current="page"]',r=>r.count===1,"Previously active Figures tab restored");
+    const pyAfter=await nativePythonStage(root,probe,"after",pyBefore);
+    await record("native-python-session-continuity","Same Python PID, live object and per-run token after Plots to Resources; value list changed from [5] to [5,6]");
+    assert.equal(pyAfter.pid,pyBefore.pid);
     await click(resources,'#tabs [data-tab="tools"]');
     await inspect(resources,".metrics",r=>r.text.includes("Tracked runs")&&r.text.includes("Tasks"),"Actual research tool counts");
     await capture("20-four-pane-tools");
-    await record("four-pane-return","Returned to docked resources without restarting the scientific runtime");
+    await record("four-pane-return","Returned to the docked Figures tab; native Python continuity separately verified by two kernel receipts");
     await vscode.commands.executeCommand("potr.openConsole");
     await click(resources,'#tabs [data-tab="graph"]');
     await capture("21-four-pane-final");

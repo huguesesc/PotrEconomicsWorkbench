@@ -35,7 +35,7 @@ async function ensureParent(root,id,create=false){
 async function read(dir,name,optional=false){
   const f=path.join(dir,name);
   try{const s=await fs.lstat(f);if(!s.isFile()||s.isSymbolicLink())throw Error("Invalid worker record.");return JSON.parse((await readBounded(f,65536)).toString("utf8"));}
-  catch(e){if(optional&&e.code==="ENOENT")return null;throw e;}
+  catch(e){if(optional&&e.code==="ENOENT")return undefined;throw e;}
 }
 async function write(dir,name,value){await fs.writeFile(path.join(dir,name),JSON.stringify(value,null,2)+"\n",{flag:"wx",mode:0o600});}
 async function directory(root,id){return projectDir(root,[".potr","workers",workerId(id)]);}
@@ -94,9 +94,12 @@ async function inspectWorker(root,id){
   const {root:canonical}=await repoRoot(root),dir=await directory(canonical,id),record=await read(dir,"worker.json");
   if(record.schemaVersion!==1||record.id!==id||record.rootHash!==hash(canonical)||record.branch!==branchFor(id)||!OID.test(record.base)||typeof record.created!=="string")throw Error("Invalid worker record or moved repository.");
   label(record.label);
-  const created=await read(dir,"created.json",true);
-  if(created&&(created.id!==id||created.base!==record.base||created.schemaVersion!==1))throw Error("Invalid worker creation record.");
-  if(!created)return {...record,status:"incomplete"};
+  let created;
+  try{created=await read(dir,"created.json",true);}
+  catch(e){if(!(e instanceof SyntaxError))throw e;created=null;}
+  if(created===undefined)return {...record,status:"incomplete"};
+  if(!created||created.id!==id||created.base!==record.base||created.schemaVersion!==1||typeof created.created!=="string")
+    return {...record,status:"recovery-required",notice:"The created.json completion marker is invalid. Inspect Git and the saved records manually. No checkout or records were changed."};
   const member=await membership(canonical,record);
   if(member.status!=="ready")return {...record,status:member.status};
   const [status,stat,commits]=await Promise.all([

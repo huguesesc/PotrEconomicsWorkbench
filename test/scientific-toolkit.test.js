@@ -65,3 +65,16 @@ test("CLI exposes toolkit and preserves explicit installation consent",async t=>
   await assert.rejects(call("install-skills","--target","agents","--name",skills[0].name),e=>e.code===1&&/--yes/.test(e.stderr));
   const result=JSON.parse((await call("install-skills","--target","agents","--name",skills[0].name,"--yes")).stdout);assert.equal(result[0].status,"created");
 });
+
+test("optional sample preview requires consent and never changes or overwrites default kit",async t=>{
+  const root=await project(t),call=(...args)=>exec(process.execPath,[cli,"install-kit",...args,"--root",root]);
+  await assert.rejects(call("--sample-preview"),e=>e.code===1 && /--yes/.test(e.stderr));
+  assert.equal(JSON.parse((await call("--yes")).stdout).length,2);
+  const added=JSON.parse((await call("--yes","--sample-preview")).stdout);
+  const id="scripts/potr-tools/potr_sample_preview.py",file=path.join(root,id);
+  assert.deepEqual(added.map(x=>x.status),["preserved-existing","preserved-existing","created"]);
+  assert.equal(added[2].id,id); assert.match(await fs.readFile(file,"utf8"),/class SamplePreview/);
+  await fs.writeFile(file,"custom user helper");
+  assert.equal(JSON.parse((await call("--yes","--sample-preview")).stdout)[2].status,"preserved-existing");
+  assert.equal(await fs.readFile(file,"utf8"),"custom user helper");
+});

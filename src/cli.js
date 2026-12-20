@@ -10,7 +10,7 @@ const common={root:string};
 const spec={
   init:{parent:string,name:string},
   status:common,graph:common,doctor:common,lock:common,runs:common,tasks:common,
-  toolkit:common,profile:{...common,file:string},"skill-preview":{...common,name:string},"install-skills":{...common,target:string,name:multi,yes:boolean},"install-kit":{...common,yes:boolean},
+  toolkit:common,profile:{...common,file:string},"skill-preview":{...common,name:string},"install-skills":{...common,target:string,name:multi,yes:boolean},"install-kit":{...common,yes:boolean,"sample-preview":boolean},
   "experiment-create":{...common,name:string},
   run:{...common,script:string,input:multi,output:multi,experiment:string,yes:boolean},
   "verify-run":{...common,id:string},"verify-outputs":{...common,id:string},
@@ -42,7 +42,7 @@ const HELP=[
   "  toolkit | profile --file DATASET     list reviewed tools or profile local data",
   "  skill-preview --name SKILL           show bundled text instructions",
   "  install-skills --target agents|claude|opencode --name SKILL ... --yes",
-  "  install-kit --yes                    copy local R/Python result exporters",
+  "  install-kit --yes [--sample-preview] copy exporters; optionally add local OLS provenance helper",
   "  tasks | task-inspect --id TASK",
   "  task-create --title TITLE --goal GOAL --criteria CRITERIA [--assignee PROVIDER]",
   "              [--dependency TASK ...] [--reference FILE ...] [--experiment NOTE] [--run RUN]",
@@ -115,7 +115,7 @@ async function main(argv){
       out(await toolkit.installSkills(root,required(v.target,"target"),v.name||[]));break;
     case "install-kit":
       if(!v.yes)throw Error("Explicit --yes is required to copy exporter files.");
-      out(await installScientificKit(root));break;
+      out(await installScientificKit(root,{samplePreview:v["sample-preview"]===true}));break;
     case "worker-new":if(!v.yes)throw Error("Explicit --yes is required to create a Git worktree.");out(await workers.createWorker(root,{label:required(v.label,"label"),taskId:v.task},{authorized:true}));break;
     case "worker-list":out(await workers.listWorkers(root));break;
     case "worker-inspect":out(await workers.inspectWorker(root,required(v.id,"id")));break;

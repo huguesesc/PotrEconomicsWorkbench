@@ -22,7 +22,7 @@ def _finite(value):
     return value
 
 def _write(destination, *, model, terms, estimates, errors, intervals, level,
-           nobs, sample, estimand, specification, inference):
+           nobs, sample, estimand, specification, inference, intercept_term=None):
     model = _label(model, "model", 200)
     sample, estimand, specification, inference = [
         _label(v, k) for v, k in zip(
@@ -47,27 +47,39 @@ def _write(destination, *, model, terms, estimates, errors, intervals, level,
             raise ValueError("Invalid uncertainty.")
         rows.append(dict(zip(FIELDS, [model,term,estimate,error,lo,hi,level,
                            "" if nobs is None else int(nobs),sample,estimand,specification,inference])))
+    if intercept_term is not None:
+        matches = [r for r in rows if r["term"] == intercept_term]
+        if len(matches) != 1:
+            raise ValueError("Unrecognized declared intercept.")
+        matches[0]["potr_term_role"] = "intercept"
     dest = Path(destination)
     if dest.suffix.lower() != ".csv":
         raise ValueError("Destination must end in .csv.")
     with dest.open("x", encoding="utf-8", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=FIELDS)
+        writer = csv.DictWriter(stream, fieldnames=FIELDS + (["potr_term_role"] if intercept_term is not None else []))
         writer.writeheader()
         writer.writerows(rows)
     return dest
 
-def export_statsmodels(result, destination, *, model, sample, estimand, specification, level=0.95):
+def export_statsmodels(result, destination, *, model, sample, estimand, specification, level=0.95, intercept_term=None):
     """Single-equation linear regression result (including robust covariances)."""
     from statsmodels.regression.linear_model import RegressionResults, RegressionResultsWrapper
     if not isinstance(result, (RegressionResults, RegressionResultsWrapper)):
         raise TypeError("Expected a fitted statsmodels linear regression result.")
+    if intercept_term is not None:
+        # A name alone is not evidence. The caller deliberately identifies the column,
+        # and a full-rank fitted design must corroborate it is an all-ones intercept.
+        names, design = list(result.model.exog_names), result.model.exog
+        if (names.count(intercept_term) != 1 or result.model.rank != design.shape[1]
+                or not (design[:, names.index(intercept_term)] == 1).all()):
+            raise ValueError("Declared intercept must be a named all-ones column in a full-rank design.")
     intervals = result.conf_int(alpha=1-level)
     if hasattr(intervals, "to_numpy"):
         intervals = intervals.to_numpy()
     return _write(destination, model=model, terms=result.model.exog_names,
                   estimates=result.params, errors=result.bse, intervals=intervals,
                   level=level,nobs=result.nobs,sample=sample,estimand=estimand,
-                  specification=specification,
+                  specification=specification,intercept_term=intercept_term,
                   inference=f"statsmodels {result.cov_type}; {'t' if result.use_t else 'normal'} reference")
 
 def export_pyfixest(result, destination, *, model, sample, estimand, specification, inference, nobs=None):

@@ -56,7 +56,7 @@ See [Research operations](docs/RESEARCH_OPERATIONS.md) for examples and the trus
 
 ## Development
 
-Run `npm run check` with Node.js 22+ (no npm install needed for unit tests). Press F5 in a compatible desktop host, or package privately with `npx --yes @vscode/vsce@4.1.0 package --no-dependencies --skip-license --out potr-economics-workbench.vsix`. GitHub Actions tests Windows, macOS and Linux, builds the VSIX, and has a separate pinned Positron graphical smoke workflow.
+Run `npm run check` with Node.js 22+ (no npm install needed for unit tests). Press F5 in a compatible desktop host, or package privately with `npx --yes @vscode/vsce@4.1.0 package --no-dependencies --skip-license --baseContentUrl https://github.com/huguesesc/PotrEconomicsWorkbench/blob/FULL_COMMIT_SHA --out potr-economics-workbench.vsix`. Replace `FULL_COMMIT_SHA` with the published commit you are packaging (`git rev-parse HEAD`); this keeps the packaged guide links on that version rather than `main`. GitHub Actions tests Windows, macOS and Linux, builds the VSIX, and has a separate pinned Positron graphical smoke workflow.
 
 ## Important boundaries
 
@@ -99,3 +99,5 @@ Create an ordered plan of existing tasks and saved provider sessions. Each step 
 ## v0.12 Research worker worktrees
 
 Use Sessions → Worker worktrees to create a separate local Git branch and checkout from committed HEAD, link an existing research task, inspect changes and open the worker in a new IDE window. No uncommitted or ignored inputs are copied automatically; no merges, pushes or deletion. Workers have separate working directories, but share Git metadata and are not security sandboxes. CLI: worker-new, worker-list, worker-inspect, worker-diff, worker-brief. See docs/WORKERS.md.
+
+**Optional intercept comparison.** CSV column `potr_term_role` accepts blank (compare by exact raw term as before) or `intercept` (align only with other explicitly declared intercepts). At most one intercept per model per file. The original term and every estimate/inference field remain intact. Do not mix explicit and implicit labels expecting them to merge. In R `potr_export_lm(..., intercept_term="(Intercept)")` checks the fitted formula term assignment; Python `export_statsmodels(..., intercept_term="const")` checks the named fitted column is all ones in a full-rank design. Omitting the argument produces the original schema. The fixed-effects adapters do not infer or label absorbed constants. Only declare an actual comparable intercept, not a variable named const; even aligned intercepts can represent different reference categories, units or estimands.

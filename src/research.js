@@ -84,7 +84,7 @@ function parseEstimates(text){
   if(new Set(names).size!==names.length)throw Error("Duplicate estimate column.");
   for(const required of ["term","estimate","std_error"])if(!names.includes(required))throw Error("Missing required estimate column: "+required);
   if(names.includes("ci_lower")!==names.includes("ci_upper"))throw Error("Both confidence interval bounds are required together.");
-  const rows=[],seen=new Set();
+  const rows=[],seen=new Set(),declaredIntercepts=new Set();
   for(const row of data){
     if(row.length===1&&row[0].trim()==="")continue;
     if(row.length!==names.length)throw Error("Estimate row does not match header width.");
@@ -96,6 +96,11 @@ function parseEstimates(text){
     const estimate=number(r.estimate,"estimate"),stdError=number(r.std_error,"standard error");
     if(stdError<0)throw Error("Negative standard error.");
     const item={term,model,estimate,stdError};
+    if(r.potr_term_role){
+      if(r.potr_term_role!=="intercept")throw Error("Unknown potr_term_role; use blank or intercept.");
+      if(declaredIntercepts.has(model))throw Error("Multiple declared intercepts for model: "+model);
+      declaredIntercepts.add(model);item.termRole="intercept";
+    }
     if(r.ci_lower||r.ci_upper){item.ciLower=number(r.ci_lower,"CI lower");item.ciUpper=number(r.ci_upper,"CI upper");if(item.ciLower>item.ciUpper)throw Error("Reversed confidence interval.");}
     if(r.nobs){item.nobs=number(r.nobs,"nobs");if(!Number.isSafeInteger(item.nobs)||item.nobs<1)throw Error("nobs must be a positive integer.");}
     for(const field of ["specification","sample","estimand","inference","ci_level"]){if(r[field])item[field]=r[field].slice(0,500);}
